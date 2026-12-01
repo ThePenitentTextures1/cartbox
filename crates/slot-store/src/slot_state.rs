@@ -216,12 +216,10 @@ impl BatteryDisplay {
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub enum WallpaperPick {
+    #[default]
     None,
     Random,
     Shelf,
-    #[default]
-    Default,
-    Blur,
     File(String),
 }
 
@@ -231,8 +229,6 @@ impl WallpaperPick {
             WallpaperPick::None => "none".to_string(),
             WallpaperPick::Random => "random".to_string(),
             WallpaperPick::Shelf => "shelf".to_string(),
-            WallpaperPick::Default => "default".to_string(),
-            WallpaperPick::Blur => "default_blur".to_string(),
             WallpaperPick::File(name) => name.clone(),
         }
     }
@@ -242,8 +238,6 @@ impl WallpaperPick {
             WallpaperPick::None => "None".to_string(),
             WallpaperPick::Random => "Random".to_string(),
             WallpaperPick::Shelf => "Per Shelf".to_string(),
-            WallpaperPick::Default => "Slot".to_string(),
-            WallpaperPick::Blur => "Slot Blur".to_string(),
             WallpaperPick::File(name) => name
                 .rsplit_once('.')
                 .map(|(stem, _)| stem)
@@ -254,11 +248,9 @@ impl WallpaperPick {
 
     pub fn parse(value: &str) -> WallpaperPick {
         match value {
-            "none" => WallpaperPick::None,
+            "" | "none" | "default" | "default_blur" => WallpaperPick::None,
             "random" => WallpaperPick::Random,
             "shelf" => WallpaperPick::Shelf,
-            "" | "default" => WallpaperPick::Default,
-            "default_blur" => WallpaperPick::Blur,
             other => WallpaperPick::File(other.to_string()),
         }
     }
@@ -651,7 +643,7 @@ impl Default for SlotState {
             gb_palettes: false,
             gb_palette: GbPalette::DEFAULT,
             appearance: Appearance::Dark,
-            wallpaper: WallpaperPick::Default,
+            wallpaper: WallpaperPick::None,
             wallpaper_tint: WallpaperTint::Off,
             wallpapers_given: false,
             show_recents: false,

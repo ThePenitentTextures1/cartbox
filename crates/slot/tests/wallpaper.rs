@@ -329,7 +329,7 @@ fn on_collection(d: &tempfile::TempDir, name: &str, wallpaper: WallpaperPick) ->
 #[test]
 fn a_collection_png_shows_on_its_shelf() {
     let d = collection_card(&[], &["Puzzlers.png"]);
-    let mut a = on_collection(&d, "Puzzlers", WallpaperPick::Default);
+    let mut a = on_collection(&d, "Puzzlers", WallpaperPick::None);
     assert_eq!(
         a.shown_wallpaper().as_deref(),
         Some("Collections/Puzzlers.png")
@@ -370,7 +370,7 @@ fn under_shelf_a_pngless_collection_shows_default_png() {
 #[test]
 fn wallpaper_name_matches_without_regard_to_case() {
     let d = collection_card(&[], &["puzzlers.PNG"]);
-    let mut a = on_collection(&d, "Puzzlers", WallpaperPick::Default);
+    let mut a = on_collection(&d, "Puzzlers", WallpaperPick::None);
     assert_eq!(
         a.shown_wallpaper().as_deref(),
         Some("Collections/puzzlers.PNG")
@@ -414,73 +414,18 @@ fn collection_pngs_are_read_at_boot_not_every_frame() {
     );
 }
 
-fn booted_with(wallpaper: WallpaperPick) -> (tempfile::TempDir, App) {
-    let (d, _) = papers(&[]);
-    write_slot_state(
-        d.path(),
-        &SlotState {
-            clock_set: true,
-            wallpaper,
-            ..SlotState::default()
-        },
-    )
-    .unwrap();
-    let a = App::boot(d.path());
-    (d, a)
-}
-
 #[test]
-fn the_first_boot_puts_slots_wallpapers_on_the_card() {
+fn the_first_boot_adds_no_wallpapers_to_the_card() {
     let d = common::tmp_root_with_carts(&["Emerald"]);
     let a = App::boot(d.path());
-    let dir = d.path().join("Wallpapers");
-    assert_eq!(
-        std::fs::read(dir.join("Slot.png")).unwrap(),
-        slot_ui::SLOT_WALLPAPER_PNG
-    );
-    assert_eq!(
-        std::fs::read(dir.join("Slot Blur.png")).unwrap(),
-        slot_ui::SLOT_BLUR_WALLPAPER_PNG
-    );
-    assert_eq!(a.wallpaper(), WallpaperPick::File("Slot.png".into()));
-    let saved = slot_store::read_slot_state(d.path());
-    assert_eq!(saved.wallpaper, WallpaperPick::File("Slot.png".into()));
-    assert!(saved.wallpapers_given);
+    assert!(!d.path().join("Wallpapers/Slot.png").exists());
+    assert!(!d.path().join("Wallpapers/Slot Blur.png").exists());
+    assert_eq!(a.wallpaper(), WallpaperPick::None);
 }
 
 #[test]
-fn default_blur_moves_to_slot_blur_png() {
-    let (_d, a) = booted_with(WallpaperPick::Blur);
-    assert_eq!(a.wallpaper(), WallpaperPick::File("Slot Blur.png".into()));
-}
-
-#[test]
-fn another_pick_is_kept_when_slots_wallpapers_arrive() {
-    let (d, a) = booted_with(WallpaperPick::Shelf);
-    assert_eq!(a.wallpaper(), WallpaperPick::Shelf);
-    assert!(d.path().join("Wallpapers/Slot.png").exists());
-}
-
-#[test]
-fn deleted_slot_wallpapers_stay_deleted() {
-    let (d, _) = booted_with(WallpaperPick::Default);
-    let dir = d.path().join("Wallpapers");
-    std::fs::remove_file(dir.join("Slot.png")).unwrap();
-    std::fs::remove_file(dir.join("Slot Blur.png")).unwrap();
-    let a = App::boot(d.path());
-    assert!(!dir.join("Slot.png").exists());
-    assert!(!dir.join("Slot Blur.png").exists());
-    assert_eq!(a.resolved_wallpaper(), WallpaperPick::None);
-}
-
-#[test]
-fn a_users_slot_png_is_not_overwritten() {
-    let (d, dir) = papers(&["Slot.png"]);
-    let mine = std::fs::read(dir.join("Slot.png")).unwrap();
-    App::boot(d.path());
-    assert_eq!(std::fs::read(dir.join("Slot.png")).unwrap(), mine);
-    assert_eq!(
-        std::fs::read(dir.join("Slot Blur.png")).unwrap(),
-        slot_ui::SLOT_BLUR_WALLPAPER_PNG
-    );
+fn old_slot_wallpaper_picks_load_as_none() {
+    for key in ["", "default", "default_blur"] {
+        assert_eq!(WallpaperPick::parse(key), WallpaperPick::None);
+    }
 }

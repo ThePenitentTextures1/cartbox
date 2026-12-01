@@ -46,8 +46,7 @@ Keep all three options lowercase. A line slot can't read is skipped.
 
 Drop a `.png` into `Wallpapers/` and pick it under Wallpaper in Settings → Shelf.
 
-slot puts its own wallpaper in the folder as `Slot.png`, with a blurred version as `Slot Blur.png`. They're
-normal files: delete them and they stay gone. None leaves the shelf on a plain background.
+None leaves the shelf on a plain background, which is how a new card starts.
 
 Random picks one of your own wallpapers at boot. With none in `Wallpapers/`, the shelf stays plain.
 

@@ -1470,7 +1470,6 @@ impl App {
         app.loading = loading;
         app.state = read_slot_state(root);
         let turbo_off = slot_store::legacy_turbo_off(root);
-        app.give_wallpapers(root);
         tell_libc_the_zone(app.state.zone);
         app.romm = crate::romm::RommConf::load(root);
         app.gifts = crate::romm::Gifts::load(root);
@@ -3646,25 +3645,6 @@ impl App {
         self.root().map(crate::wallpaper::list).unwrap_or_default()
     }
 
-    fn give_wallpapers(&mut self, root: &Path) {
-        if self.state.wallpapers_given {
-            return;
-        }
-        if let Err(e) = crate::wallpaper::give(root) {
-            eprintln!("slot: wallpapers: {e}");
-            return;
-        }
-        self.state.wallpaper = match &self.state.wallpaper {
-            WallpaperPick::Default => WallpaperPick::File(crate::wallpaper::SLOT_FILE.into()),
-            WallpaperPick::Blur => WallpaperPick::File(crate::wallpaper::SLOT_BLUR_FILE.into()),
-            other => other.clone(),
-        };
-        self.state.wallpapers_given = true;
-        if let Err(e) = write_slot_state(root, &self.state) {
-            eprintln!("slot: slot.state: {e}");
-        }
-    }
-
     pub fn wallpaper(&self) -> WallpaperPick {
         self.state.wallpaper.clone()
     }
@@ -3798,13 +3778,12 @@ impl App {
     }
 
     fn menu_backdrop(&self) -> Option<(TexId, u32)> {
-        let [_, blur, own] = self.grounds();
+        let [_, _, own] = self.grounds();
         if self.collection_wallpaper.is_some() {
             return own;
         }
         match &self.state.wallpaper {
             WallpaperPick::None => None,
-            WallpaperPick::Default | WallpaperPick::Blur => blur,
             WallpaperPick::Random if !self.random_drawn() => None,
             WallpaperPick::Shelf if self.shelf_wallpaper.is_none() => None,
             WallpaperPick::File(_) | WallpaperPick::Random | WallpaperPick::Shelf => own,
@@ -3812,14 +3791,12 @@ impl App {
     }
 
     fn draw_background(&self, out: &mut Vec<Draw>) {
-        let [ground, blur, own] = self.grounds();
+        let [_, _, own] = self.grounds();
         let face = match &self.state.wallpaper {
             _ if self.collection_wallpaper.is_some() => own,
             WallpaperPick::None => None,
-            WallpaperPick::Default => ground,
             WallpaperPick::Random if !self.random_drawn() => None,
             WallpaperPick::Shelf if self.shelf_wallpaper.is_none() => None,
-            WallpaperPick::Blur => blur,
             WallpaperPick::File(_) | WallpaperPick::Random | WallpaperPick::Shelf => own,
         };
         draw_ground(self.canvas(), face, out);

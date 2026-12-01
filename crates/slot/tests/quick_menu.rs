@@ -125,12 +125,9 @@ fn wallpaper_cycles_none_random_per_shelf_then_the_folder_and_saves() {
     assert_eq!(a.quick_menu(), Some(QuickRow::Wallpaper));
     assert_eq!(
         a.resolved_wallpaper(),
-        WallpaperPick::File("Slot.png".into()),
-        "a new card did not start on Slot.png"
+        WallpaperPick::None,
+        "a new card did not start without a wallpaper"
     );
-    press(&mut a, Btn::Right);
-    assert_eq!(a.resolved_wallpaper(), WallpaperPick::None);
-    assert_eq!(read_slot_state(d.path()).wallpaper, WallpaperPick::None);
     press(&mut a, Btn::Right);
     assert_eq!(a.resolved_wallpaper(), WallpaperPick::Random);
     assert_eq!(a.resolved_wallpaper().label(), "Random");
@@ -138,21 +135,14 @@ fn wallpaper_cycles_none_random_per_shelf_then_the_folder_and_saves() {
     assert_eq!(a.resolved_wallpaper(), WallpaperPick::Shelf);
     assert_eq!(a.resolved_wallpaper().label(), "Per Shelf");
     assert_eq!(read_slot_state(d.path()).wallpaper, WallpaperPick::Shelf);
-    for name in [
-        "a.png",
-        "b.png",
-        "Crt.png",
-        "Default.png",
-        "Slot Blur.png",
-        "Slot.png",
-    ] {
+    for name in ["a.png", "b.png", "Crt.png", "Default.png"] {
         press(&mut a, Btn::Right);
         assert_eq!(a.resolved_wallpaper(), WallpaperPick::File(name.into()));
     }
     press(&mut a, Btn::Left);
     assert_eq!(
         a.resolved_wallpaper(),
-        WallpaperPick::File("Slot Blur.png".into())
+        WallpaperPick::File("Crt.png".into())
     );
     press(&mut a, Btn::A);
     assert_eq!(
@@ -1638,13 +1628,9 @@ fn slot_ground_drawn(wallpaper: WallpaperPick, menu: bool) -> bool {
 }
 
 #[test]
-fn slot_wallpaper_shows_only_when_picked() {
+fn the_built_in_ground_is_never_a_wallpaper_pick() {
     for menu in [false, true] {
-        assert!(
-            slot_ground_drawn(WallpaperPick::Default, menu),
-            "menu {menu}"
-        );
-        assert!(slot_ground_drawn(WallpaperPick::Blur, menu), "menu {menu}");
+        assert!(!slot_ground_drawn(WallpaperPick::None, menu), "menu {menu}");
         assert!(
             !slot_ground_drawn(WallpaperPick::Shelf, menu),
             "menu {menu}"
