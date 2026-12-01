@@ -246,11 +246,8 @@ impl BoxFaces {
             let Some(faces) = app.box_faces_at(key.0, key.1) else {
                 break;
             };
-            let needs_back = faces.back == faces.front
-                && faces.back_size != (0, 1)
-                && self.failed_back.get(&key) != Some(cart);
             let needs_flap = faces.flap.is_none() && self.failed_flap.get(&key) != Some(cart);
-            if !needs_back && !needs_flap {
+            if !needs_flap {
                 break;
             }
             self.sync_details_with(app, &mut upload, true);
@@ -434,10 +431,12 @@ impl BoxFaces {
             let Some(faces) = app.box_faces_at(key.0, key.1) else {
                 continue;
             };
-            let back = faces.back == faces.front
+            let flap = faces.flap.is_none() && self.failed_flap.get(&key) != Some(&cart);
+            // The flap goes first on its own so it never waits behind a full back decode.
+            let back = !flap
+                && faces.back == faces.front
                 && faces.back_size != (0, 1)
                 && self.failed_back.get(&key) != Some(&cart);
-            let flap = faces.flap.is_none() && self.failed_flap.get(&key) != Some(&cart);
             if !back && !flap {
                 continue;
             }
@@ -758,11 +757,13 @@ fn load_details(
                 }
             });
         let flap_art = if flap && cached.is_none() {
-            image.as_ref().and_then(|image| {
-                let color = back_colour(&image.rgba, image.w, image.h)?;
-                save_flap_colour(root, cart, color);
-                flap_colour(color)
-            })
+            match image.as_ref() {
+                Some(image) => back_colour(&image.rgba, image.w, image.h).and_then(|color| {
+                    save_flap_colour(root, cart, color);
+                    flap_colour(color)
+                }),
+                None => flap_colour([0, 0, 0]),
+            }
         } else {
             None
         };
@@ -780,10 +781,14 @@ fn load_details(
         } else {
             None
         };
-        let generated = color.and_then(|color| {
-            save_flap_colour(root, cart, color);
-            flap_colour(color)
-        });
+        let generated = match color {
+            Some(color) => {
+                save_flap_colour(root, cart, color);
+                flap_colour(color)
+            }
+            None if cached.is_none() => flap_colour([0, 0, 0]),
+            None => None,
+        };
         (None, cached.or(generated))
     } else {
         (None, None)
@@ -1228,8 +1233,8 @@ mod flap_tests {
         back[12..16].copy_from_slice(&[1, 2, 3, 255]);
         let flap = flap_colour(back_colour(&back, 3, 2).unwrap()).unwrap();
         let pixel = |x: usize, y: usize| &flap.rgba[(y * flap.w as usize + x) * 4..][..4];
-        assert_eq!(pixel(350, 10), &[42, 87, 136, 255]);
-        assert_eq!(pixel(350, 150), &[255, 255, 255, 255]);
+        assert_eq!(pixel(175, 5), &[42, 87, 136, 255]);
+        assert_eq!(pixel(175, 100), &[255, 255, 255, 255]);
     }
 
     #[test]
@@ -1271,7 +1276,7 @@ mod flap_tests {
         let (pixel, w, h) = slot_ui::decode_png(&boxes.join("Game-flap.png")).unwrap();
         assert_eq!((w, h, &pixel[..3]), (1, 1, &[12, 34, 56][..]));
         let flap = flap.unwrap();
-        let offset = (10 * flap.w as usize + 350) * 4;
+        let offset = (5 * flap.w as usize + 175) * 4;
         assert_eq!(&flap.rgba[offset..offset + 3], &[12, 34, 56]);
         let worker = BoxFaces::spawn(dir.path().to_path_buf());
         worker
@@ -1308,6 +1313,13 @@ mod flap_tests {
         assert!(back_art.is_none());
         assert_eq!(&flap.unwrap().rgba[offset..offset + 3], &[21, 43, 65]);
 
+        std::fs::remove_file(boxes.join("Game-flap.png")).unwrap();
+        for back in [true, false] {
+            let (_, flap) = load_details(dir.path(), &cart, false, back, true);
+            assert_eq!(&flap.unwrap().rgba[offset..offset + 3], &[0, 0, 0]);
+            assert!(!boxes.join("Game-flap.png").exists());
+        }
+
         std::fs::write(boxes.join("Game-flap.png"), b"broken").unwrap();
         write("Game-back.png", 4, 3, &back);
         let (_, flap) = load_details(dir.path(), &cart, false, false, true);
@@ -1337,7 +1349,7 @@ mod flap_tests {
                 .unwrap();
         }
         let flap = flap_colour(colour_from_first_row(&path, true).unwrap()).unwrap();
-        let offset = (10 * flap.w as usize + 350) * 4;
+        let offset = (5 * flap.w as usize + 175) * 4;
         assert_eq!(&flap.rgba[offset..offset + 3], &[21, 43, 65]);
     }
 }
