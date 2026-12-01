@@ -1499,7 +1499,7 @@ fn picked_up_cartridges_are_in_front_of_the_parked_box() {
 }
 
 #[test]
-fn quick_start_opens_and_lowers_the_box_together_then_inserts_from_the_slot() {
+fn quick_start_opens_flaps_then_extracts_at_box_scale_before_inserting() {
     for root in [
         common::tmp_root_with_carts(&["Alpha", "Beta"]),
         common::tmp_root_with_gb_carts(&["Alpha", "Beta"]),
@@ -1509,28 +1509,48 @@ fn quick_start_opens_and_lowers_the_box_together_then_inserts_from_the_slot() {
         let front = textures(1000).front;
         let original = face(&app, front).unwrap();
         common::through(&mut app, Btn::Start);
-        app.update(0.11);
-        let halfway = frame(&app);
-        let box_half = face(&app, front).unwrap();
-        assert!(box_half[0][1] > original[0][1]);
-        assert!(halfway.iter().any(|d| matches!(
-            d, Draw::Part { tex, .. } if *tex == TexId::from_raw(4000)
-        )));
-        app.update(0.109);
+        let cart = face(&app, TexId::from_raw(2000)).unwrap();
+        let (w, h) = slot_ui::loose_cart_dimensions(&selected_cart(&app));
+        assert!((cart[1][0] - cart[0][0] - w * slot_ui::BOX_VIEW_SCALE).abs() < 0.01);
+        assert!((cart[3][1] - cart[0][1] - h * slot_ui::BOX_VIEW_SCALE).abs() < 0.01);
+        app.update(0.175);
+        equal_pose(original, face(&app, front).unwrap());
+        equal_pose(cart, face(&app, TexId::from_raw(2000)).unwrap());
+        let flap = |app: &App, row: f32| {
+            frame(app).iter().any(|d| {
+                matches!(
+                    d, Draw::Part { tex, uv, h, .. }
+                    if *tex == TexId::from_raw(4000) && (uv[1] - row).abs() < 0.001 && *h > 1.0
+                )
+            })
+        };
+        assert!(flap(&app, 0.0), "outer tab remains visible at 175 ms");
+        app.update(0.175);
+        equal_pose(original, face(&app, front).unwrap());
+        assert!(flap(&app, 1.0 / 3.0), "inner flap is up at 350 ms");
+        app.update(0.175);
+        assert!(face(&app, front).unwrap()[0][1] > original[0][1]);
+        equal_pose(cart, face(&app, TexId::from_raw(2000)).unwrap());
+        app.update(0.174);
         assert!(matches!(app.phase(), Phase::Shelf));
         let before = face(&app, TexId::from_raw(2000)).unwrap();
-        let [x, y, w, h] = slot_ui::aligned_rect(app.canvas(), selected_cart(&app).platform);
-        assert!((before[0][0] - x).abs() < 0.1);
-        assert!((before[0][1] - y).abs() < 0.1);
-        assert!((before[1][0] - before[0][0] - w).abs() < 0.1);
-        assert!((before[3][1] - before[0][1] - h).abs() < 0.1);
+        equal_pose(cart, before);
         app.update(0.002);
         assert!(matches!(app.phase(), Phase::Inserting { .. }));
         equal_pose(before, face(&app, TexId::from_raw(2000)).unwrap());
+        app.update(0.188);
+        let [x, y, w, h] = slot_ui::aligned_rect(app.canvas(), selected_cart(&app).platform);
+        let at_lip = face(&app, TexId::from_raw(2000)).unwrap();
+        equal_pose(at_lip, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+        assert!(app.take_sfx().is_none());
+        app.update(0.162);
+        assert!(app.take_sfx().is_none());
+        app.update(0.003);
+        assert_eq!(app.take_sfx(), Some(slot::audio::Sfx::Insert));
         app.on_core_ready();
-        app.update(0.727);
+        app.update(0.375);
         assert!(matches!(app.phase(), Phase::Inserting { .. }));
-        app.update(0.004);
+        app.update(0.005);
         assert!(matches!(app.phase(), Phase::Playing { .. }));
     }
 }
@@ -1570,12 +1590,12 @@ fn quick_launch_and_eject_skip_the_manual_and_return_to_the_carousel() {
         }
         assert!(matches!(app.phase(), Phase::Shelf));
         assert!(face(&app, TexId::from_raw(2000)).is_some());
-        app.update(0.11);
+        app.update(0.35);
         assert!(face(&app, manual).is_none());
         assert!(frame(&app)
             .iter()
             .any(|d| matches!(d, Draw::Part { tex, .. } if *tex == TexId::from_raw(4000))));
-        app.update(0.24);
+        app.update(0.48);
         equal_pose(carousel, face(&app, textures(1000).front).unwrap());
         common::through(&mut app, Btn::Right);
         assert_eq!(app.selected_stem(), Some("Beta"));
@@ -1587,7 +1607,7 @@ fn quick_eject_retraces_the_extraction_animation() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
     common::through(&mut app, Btn::Start);
-    app.update(0.11);
+    app.update(0.525);
     let opening_box = face(&app, textures(1000).front).unwrap();
     let opening_cart = face(&app, TexId::from_raw(2000)).unwrap();
     let flap = |app: &App| -> Vec<_> {
@@ -1609,7 +1629,7 @@ fn quick_eject_retraces_the_extraction_animation() {
     };
     let opening_flap = flap(&app);
     assert!(!opening_flap.is_empty());
-    app.update(0.111);
+    app.update(0.176);
     assert!(matches!(app.phase(), Phase::Inserting { .. }));
     app.apply(Action::Eject);
     for _ in 0..200 {
@@ -1619,7 +1639,7 @@ fn quick_eject_retraces_the_extraction_animation() {
         }
     }
     assert!(matches!(app.phase(), Phase::Shelf));
-    app.update(0.11);
+    app.update(0.175);
     equal_pose(opening_box, face(&app, textures(1000).front).unwrap());
     equal_pose(opening_cart, face(&app, TexId::from_raw(2000)).unwrap());
     let closing_flap = flap(&app);

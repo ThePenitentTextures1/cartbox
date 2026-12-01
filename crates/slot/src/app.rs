@@ -138,7 +138,9 @@ const CORE_PICKER_DIM: f32 = 0.25 / (1.0 - CORE_PICKER_RECEDE);
 const BOX_FLIP_MS: Millis = 320;
 const BOX_BAR_FADE_MS: Millis = 120;
 const BOX_OPEN_MS: Millis = 1650;
-const BOX_QUICK_MS: Millis = 220;
+const BOX_QUICK_FLAP_MS: Millis = 350;
+const BOX_QUICK_SLIDE_MS: Millis = 350;
+const BOX_QUICK_MS: Millis = BOX_QUICK_FLAP_MS + BOX_QUICK_SLIDE_MS;
 const BOX_CLOSE_MS: Millis = 1800;
 const BOX_FOCUS_SPEED: f32 = 1.0 / 0.6;
 const BOX_FOCUS_CART_DOWN: f32 = 150.0 / 600.0;
@@ -1542,6 +1544,12 @@ impl App {
                     && matches!(self.phase, Phase::Inserting { .. })
                 {
                     self.box_scene = BoxScene::QuickLaunched;
+                    let (center, scale, angle) = self.shelf().selected_box_pose(self.canvas());
+                    self.box_open_from = boxview::BoxPose {
+                        center,
+                        scale,
+                        angle,
+                    };
                 }
                 if let Phase::Inserting { resumed, t, .. } = &mut self.phase {
                     *resumed = true;
@@ -7768,7 +7776,16 @@ impl App {
     }
 
     pub fn set_panel(&mut self, panel: (u32, u32)) {
+        let changed = self.panel != panel;
         self.panel = panel;
+        if changed && matches!(self.box_scene, BoxScene::QuickLaunched) {
+            let (center, scale, angle) = self.shelf().selected_box_pose(self.canvas());
+            self.box_open_from = boxview::BoxPose {
+                center,
+                scale,
+                angle,
+            };
+        }
     }
 
     fn legend_y(&self) -> f32 {
@@ -10772,7 +10789,7 @@ impl App {
             canvas: self.canvas(),
         };
         if matches!(self.box_scene, BoxScene::QuickLaunched) && self.selected_box().is_some() {
-            chrome.draw_from_slot(out);
+            chrome.draw_from_rect(self.quick_cart_rect(cart, self.box_open_from), out);
         } else {
             chrome.draw(out);
         }

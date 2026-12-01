@@ -62,10 +62,11 @@ fn rebooted_box_launches_retrace_quick_start_and_later_launches_keep_their_conte
         let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
         write_carousel_view(root.path(), CarouselView::Boxes).unwrap();
         let mut initial = common::boot(root.path());
+        initial.set_panel((640, 480));
         set_selected_art(&mut initial, Some(textures(Some(FLAP))));
         let opening = if quick {
             common::through(&mut initial, Btn::Start);
-            initial.update(0.11);
+            initial.update(0.525);
             Some((
                 face(&initial, FRONT).unwrap(),
                 face(&initial, CART).unwrap(),
@@ -77,7 +78,7 @@ fn rebooted_box_launches_retrace_quick_start_and_later_launches_keep_their_conte
             None
         };
         if quick {
-            initial.update(0.111);
+            initial.update(0.176);
         }
         assert!(matches!(initial.phase(), Phase::Inserting { .. }));
         initial.on_core_ready();
@@ -85,6 +86,7 @@ fn rebooted_box_launches_retrace_quick_start_and_later_launches_keep_their_conte
         assert!(matches!(initial.phase(), Phase::Playing { .. }));
         drop(initial);
         let mut resumed = App::boot(root.path());
+        resumed.set_panel((640, 480));
         assert!(matches!(
             resumed.phase(),
             Phase::Inserting { resumed: true, .. }
@@ -104,12 +106,17 @@ fn rebooted_box_launches_retrace_quick_start_and_later_launches_keep_their_conte
         finish_eject(&mut resumed);
         let cart_at_slot = face(&resumed, CART).unwrap();
         let cart = resumed.carts().find(|cart| cart.stem == "Alpha").unwrap();
-        let [x, y, w, h] = slot_ui::aligned_rect(resumed.canvas(), cart.platform);
+        let (w, h) = slot_ui::loose_cart_dimensions(cart);
+        let (w, h) = (w * slot_ui::BOX_VIEW_SCALE, h * slot_ui::BOX_VIEW_SCALE);
+        let (x, y) = (
+            (resumed.canvas().w - w) / 2.0,
+            (resumed.canvas().h - h) / 2.0,
+        );
         assert_same_pose(
             cart_at_slot,
             [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
         );
-        resumed.update(0.11);
+        resumed.update(0.175);
         if let Some((box_pose, cart_pose)) = opening {
             assert_same_pose(box_pose, face(&resumed, FRONT).unwrap());
             assert_same_pose(cart_pose, face(&resumed, CART).unwrap());
@@ -118,7 +125,7 @@ fn rebooted_box_launches_retrace_quick_start_and_later_launches_keep_their_conte
             .iter()
             .any(|draw| matches!(draw, Draw::Part { tex, .. } if *tex == FLAP)));
         assert!(face(&resumed, FRONT).is_some());
-        resumed.update(0.25);
+        resumed.update(0.70);
         common::through(&mut resumed, Btn::Right);
         assert_eq!(resumed.selected_stem(), Some("Beta"));
         common::through(&mut resumed, Btn::Left);

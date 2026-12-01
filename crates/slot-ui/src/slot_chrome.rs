@@ -118,14 +118,14 @@ pub struct SlotChrome<'a> {
 
 impl SlotChrome<'_> {
     pub fn draw(&self, out: &mut Vec<Draw>) {
-        self.draw_with_start(false, out);
+        self.draw_with_start(None, out);
     }
 
-    pub fn draw_from_slot(&self, out: &mut Vec<Draw>) {
-        self.draw_with_start(true, out);
+    pub fn draw_from_rect(&self, rect: [f32; 4], out: &mut Vec<Draw>) {
+        self.draw_with_start(Some(rect), out);
     }
 
-    fn draw_with_start(&self, aligned: bool, out: &mut Vec<Draw>) {
+    fn draw_with_start(&self, start: Option<[f32; 4]>, out: &mut Vec<Draw>) {
         let canvas = self.canvas;
         let seat = self.seat.clamp(0.0, 1.0);
         let dim = self.dim.clamp(0.0, 1.0);
@@ -154,19 +154,20 @@ impl SlotChrome<'_> {
         let (cw, ch) = (cw as f32, ch as f32);
 
         let scale = self.scale.clamp(0.0, 1.0);
-        let (w0, h0) = (cw * scale, ch * scale);
+        let [x0, y0, w0, h0] = start.unwrap_or([
+            self.rest,
+            foot_y(canvas, ch) - ch * scale,
+            cw * scale,
+            ch * scale,
+        ]);
         let (sw, sh) = seated_box(self.cart.platform);
         let (sw, sh) = (sw as f32, sh as f32);
-        let (foot0, seated_foot) = (foot_y(canvas, ch), SEATED_Y + drop(canvas) + sh);
+        let (foot0, seated_foot) = (y0 + h0, SEATED_Y + drop(canvas) + sh);
         let catch = catch_at(LIP_Y + drop(canvas), foot0, seated_foot);
-        let travel = if aligned {
-            catch + (1.0 - catch) * travel(seat, catch)
-        } else {
-            travel(seat, catch)
-        };
+        let travel = travel(seat, catch);
         let k = (travel / catch).min(1.0);
         let (cw, ch) = (w0 + (sw - w0) * k, h0 + (sh - h0) * k);
-        let centre = self.rest + w0 / 2.0;
+        let centre = x0 + w0 / 2.0;
         let x = centre + (canvas.w / 2.0 - centre) * k - cw / 2.0;
         let y = foot0 + (seated_foot - foot0) * travel - ch;
         let cart_alpha = if seat >= 1.0 && !held { chrome } else { 1.0 };

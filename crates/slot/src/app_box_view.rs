@@ -1460,7 +1460,11 @@ impl App {
             let t = t.clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
-        let move_box = slot_ui::ease(t);
+        let ms = t * BOX_QUICK_MS as f32;
+        let flap = (ms / BOX_QUICK_FLAP_MS as f32).clamp(0.0, 1.0);
+        let move_box = slot_ui::ease(
+            ((ms - BOX_QUICK_FLAP_MS as f32) / BOX_QUICK_SLIDE_MS as f32).clamp(0.0, 1.0),
+        );
         let origin = if matches!(self.box_scene, BoxScene::QuickClosing { .. }) {
             let (center, scale, angle) = self.shelf().selected_box_pose(canvas);
             boxview::BoxPose {
@@ -1482,21 +1486,11 @@ impl App {
                     - origin.center[1])
                     * move_box,
         ];
-        let lid = (std::f32::consts::FRAC_PI_2 * smooth(t * 2.0)).sin();
-        let tab = smooth((t - 0.5) * 2.0);
+        let lid = (std::f32::consts::FRAC_PI_2 * smooth(flap * 2.0)).sin();
+        let tab = smooth((flap - 0.5) * 2.0);
         draw_flap(faces.flap, center, w, h, lid, tab, out);
-        let target = slot_ui::aligned_rect(canvas, cart.platform);
-        let (small_w, small_h) = slot_ui::loose_cart_dimensions(cart);
-        let small_w = small_w * origin.scale;
-        let small_h = small_h * origin.scale;
-        let start = [
-            origin.center[0] - small_w / 2.0,
-            origin.center[1] - small_h / 2.0,
-            small_w,
-            small_h,
-        ];
-        let rect = std::array::from_fn(|i| start[i] + (target[i] - start[i]) * move_box);
-        self.shelf().draw_cart_at(self.shelf().index, rect, out);
+        self.shelf()
+            .draw_cart_at(self.shelf().index, self.quick_cart_rect(cart, origin), out);
         slot_ui::draw_rotated_box(
             faces,
             (w, h, depth * scale),
@@ -1505,6 +1499,12 @@ impl App {
             1.0,
             out,
         );
+    }
+
+    pub(super) fn quick_cart_rect(&self, cart: &Cart, origin: boxview::BoxPose) -> [f32; 4] {
+        let (w, h) = slot_ui::loose_cart_dimensions(cart);
+        let (w, h) = (w * origin.scale, h * origin.scale);
+        [origin.center[0] - w / 2.0, origin.center[1] - h / 2.0, w, h]
     }
 
     fn open_box_positions(
