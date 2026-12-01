@@ -307,6 +307,7 @@ impl ManualCovers {
                     if let Some((w, h)) = entry.size {
                         self.page_sizes.push((0, w, h));
                     }
+                    app.set_manual_page_sizes(self.page_sizes.clone());
                     self.applied = Some(cart.clone());
                 }
             }

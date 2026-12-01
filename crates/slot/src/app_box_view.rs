@@ -66,26 +66,30 @@ fn draw_flap(
     }
 }
 
-fn manual_page_size(canvas: slot_gfx::Canvas) -> (f32, f32) {
+fn manual_page_size(canvas: slot_gfx::Canvas, aspect: f32) -> (f32, f32) {
     let height = canvas.h - MOUTH_H;
-    (height * 115.0 / 85.0, height)
+    (height * aspect, height)
 }
 
-fn manual_bounds(reader: &boxview::ManualReader, canvas: slot_gfx::Canvas) -> (f32, f32) {
+fn manual_bounds(
+    reader: &boxview::ManualReader,
+    canvas: slot_gfx::Canvas,
+    aspect: f32,
+) -> (f32, f32) {
     let columns = if reader.spread(reader.page)[1].is_some() {
         2.0
     } else {
         1.0
     };
-    let (w, h) = manual_page_size(canvas);
+    let (w, h) = manual_page_size(canvas, aspect);
     (
         ((columns * w * reader.zoom - canvas.w) / 2.0).max(0.0),
         ((h * reader.zoom - (canvas.h - MOUTH_H)) / 2.0).max(0.0),
     )
 }
 
-fn manual_spine(reader: &boxview::ManualReader, canvas: slot_gfx::Canvas) -> f32 {
-    let width = manual_page_size(canvas).0 * reader.zoom;
+fn manual_spine(reader: &boxview::ManualReader, canvas: slot_gfx::Canvas, aspect: f32) -> f32 {
+    let width = manual_page_size(canvas, aspect).0 * reader.zoom;
     let offset = if reader.spread(reader.page)[1].is_some() {
         0.0
     } else if reader.page == 0 {
@@ -99,10 +103,11 @@ fn manual_spine(reader: &boxview::ManualReader, canvas: slot_gfx::Canvas) -> f32
 fn manual_turn(
     reader: &mut boxview::ManualReader,
     canvas: slot_gfx::Canvas,
+    aspect: f32,
     to: usize,
     put_down: bool,
 ) {
-    let width = manual_page_size(canvas).0;
+    let width = manual_page_size(canvas, aspect).0;
     let dest_spread = reader.spread(to);
     let forward = to > reader.page;
     let to_spine = if dest_spread[1].is_some() {
@@ -120,7 +125,7 @@ fn manual_turn(
         from: reader.page,
         to,
         elapsed: 0.0,
-        from_spine: manual_spine(reader, canvas),
+        from_spine: manual_spine(reader, canvas, aspect),
         to_spine,
         put_down,
     });
@@ -207,6 +212,22 @@ impl App {
 
     pub fn set_manual_page_textures(&mut self, textures: Vec<(usize, TexId)>) {
         self.manual_page_textures = textures;
+    }
+
+    fn manual_cover_size(&self) -> Option<(u32, u32)> {
+        self.manual_page_sizes
+            .iter()
+            .find(|(i, _, _)| *i == 0)
+            .map(|(_, w, h)| (*w, *h))
+    }
+
+    fn manual_dimensions(&self) -> (f32, f32) {
+        slot_ui::manual_dimensions(self.manual_cover_size())
+    }
+
+    fn manual_aspect(&self) -> f32 {
+        let (w, h) = self.manual_dimensions();
+        w / h
     }
 
     pub fn set_manual_page_sizes(&mut self, sizes: Vec<(usize, u32, u32)>) {
@@ -469,11 +490,12 @@ impl App {
         if (self.box_turn - target_turn).abs() < 0.001 {
             self.box_turn = target_turn;
         }
+        let aspect = self.manual_aspect();
         let manual_zoom_max = self
             .manual_reader
             .as_ref()
             .map(|reader| {
-                let (width, height) = manual_page_size(canvas);
+                let (width, height) = manual_page_size(canvas, aspect);
                 let width = width
                     * if self.panel.0 == 0 {
                         1.0
@@ -519,7 +541,7 @@ impl App {
                     reader.page = to;
                     reader.turn = None;
                     reader.pan[0] = 0.0;
-                    reader.pan[0] = spine - manual_spine(reader, canvas);
+                    reader.pan[0] = spine - manual_spine(reader, canvas, aspect);
                     reader.closing = put_down;
                     finished_turn = true;
                 }
@@ -546,7 +568,7 @@ impl App {
                         * 240.0;
                 }
             }
-            let (max_x, max_y) = manual_bounds(reader, canvas);
+            let (max_x, max_y) = manual_bounds(reader, canvas, aspect);
             reader.pan[0] = reader.pan[0].clamp(-max_x, max_x);
             reader.pan[1] = reader.pan[1].clamp(-max_y, max_y);
             if reader.zoom <= 1.001 && !reader.resetting {
@@ -1074,6 +1096,7 @@ impl App {
 
     pub(super) fn manual_input(&mut self, action: Action) -> bool {
         let canvas = self.canvas();
+        let aspect = self.manual_aspect();
         let now = self.now();
         let reader = self.manual_reader.as_mut().expect("manual reader");
         match action {
@@ -1100,7 +1123,7 @@ impl App {
                     reader.closing = true;
                     reader.buttons = [false; 6];
                 } else {
-                    manual_turn(reader, canvas, 0, true);
+                    manual_turn(reader, canvas, aspect, 0, true);
                 }
             }
             Action::GbaDown(b @ (Btn::Left | Btn::Right))
@@ -1113,7 +1136,7 @@ impl App {
                 }
                 reader.buttons[at] = true;
                 if reader.zoom <= 1.001 && !reader.buttons[0] {
-                    let (max_x, _) = manual_bounds(reader, canvas);
+                    let (max_x, _) = manual_bounds(reader, canvas, aspect);
                     let edge = if right {
                         reader.pan[0] <= -max_x + 0.5
                     } else {
@@ -1133,7 +1156,7 @@ impl App {
                         };
                         let next = reader.spread(next)[0].unwrap_or(next);
                         if next != reader.page {
-                            manual_turn(reader, canvas, next, false);
+                            manual_turn(reader, canvas, aspect, next, false);
                         }
                     }
                 }
@@ -1509,7 +1532,7 @@ impl App {
         let (_, native_h) = slot_ui::cart_box(cart.platform);
         let native_h = native_h as f32;
         let target_y = slot_ui::rest_y(canvas, native_h) + native_h / 2.0;
-        let manual_h = slot_ui::manual_dimensions().1 * slot_ui::BOX_VIEW_SCALE;
+        let manual_h = self.manual_dimensions().1 * slot_ui::BOX_VIEW_SCALE;
         let small_h = slot_ui::loose_cart_dimensions(cart).1 * slot_ui::BOX_VIEW_SCALE;
         let adapter_h = small_h * 37.7 / 35.0;
         let has_adapter = show_contents && self.box_adapter_available();
@@ -1566,7 +1589,7 @@ impl App {
         let (w, h) = (front_w * scale, front_h * scale);
         let (_, ch) = slot_ui::cart_box(cart.platform);
         let target_y = slot_ui::rest_y(canvas, ch as f32) + ch as f32 / 2.0;
-        let (manual_w, manual_h) = slot_ui::manual_dimensions();
+        let (manual_w, manual_h) = self.manual_dimensions();
         let (manual_w, manual_h) = (manual_w * scale, manual_h * scale);
         let (small_w, small_h) = slot_ui::loose_cart_dimensions(cart);
         let (small_w, small_h) = (small_w * scale, small_h * scale);
@@ -1723,10 +1746,11 @@ impl App {
         };
         let canvas = self.canvas();
         let progress = reader.pickup * reader.pickup * (3.0 - 2.0 * reader.pickup);
-        let (small_w, small_h) = slot_ui::manual_dimensions();
+        let (small_w, small_h) = self.manual_dimensions();
         let small_w = small_w * slot_ui::BOX_VIEW_SCALE;
         let small_h = small_h * slot_ui::BOX_VIEW_SCALE;
-        let (width, height) = manual_page_size(canvas);
+        let aspect = self.manual_aspect();
+        let (width, height) = manual_page_size(canvas, aspect);
         let zoom = 1.0 + (reader.zoom - 1.0) * progress;
         let center_y =
             target_y + ((canvas.h - MOUTH_H) / 2.0 - target_y + reader.pan[1]) * progress;
@@ -1816,7 +1840,7 @@ impl App {
             let spine = if progress < 1.0 {
                 canvas.w / 2.0 - w / 2.0
             } else {
-                manual_spine(reader, canvas)
+                manual_spine(reader, canvas, aspect)
             };
             let [left, right] = sides(reader.page);
             draw_page(out, left, spine - w);
@@ -1844,7 +1868,7 @@ impl App {
             BoxScene::QuickOpening { .. } | BoxScene::QuickLaunched | BoxScene::QuickClosing { .. }
         ) {
             if let Some(tex) = self.selected_manual_cover() {
-                let (mw, mh) = slot_ui::manual_dimensions();
+                let (mw, mh) = self.manual_dimensions();
                 let (mw, mh) = (mw * scale, mh * scale);
                 let (_, ch) = slot_ui::cart_box(cart.platform);
                 out.push(Draw::Tex {

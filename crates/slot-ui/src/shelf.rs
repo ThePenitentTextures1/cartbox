@@ -75,8 +75,38 @@ pub fn loose_cart_dimensions(cart: &Cart) -> (f32, f32) {
     (width_mm * BOX_PIXELS_PER_MM, height_mm * BOX_PIXELS_PER_MM)
 }
 
-pub fn manual_dimensions() -> (f32, f32) {
-    (115.0 * BOX_PIXELS_PER_MM, 85.0 * BOX_PIXELS_PER_MM)
+const MANUAL_WIDE_MM: (f32, f32) = (115.0, 85.0);
+const MANUAL_SQUARE_MM: (f32, f32) = (110.0, 110.0);
+
+/// Picks the square or wide booklet format whose aspect ratio is closest to the cover page.
+pub fn manual_dimensions(cover: Option<(u32, u32)>) -> (f32, f32) {
+    let (w_mm, h_mm) = match cover {
+        Some((w, h)) if w > 0 && h > 0 => {
+            let ratio = (w as f32 / h as f32).ln();
+            let wide = (MANUAL_WIDE_MM.0 / MANUAL_WIDE_MM.1).ln();
+            if ratio.abs() < (ratio - wide).abs() {
+                MANUAL_SQUARE_MM
+            } else {
+                MANUAL_WIDE_MM
+            }
+        }
+        _ => MANUAL_WIDE_MM,
+    };
+    (w_mm * BOX_PIXELS_PER_MM, h_mm * BOX_PIXELS_PER_MM)
+}
+
+#[cfg(test)]
+mod manual_dimension_tests {
+    use super::*;
+
+    #[test]
+    fn picks_format_closest_to_cover_aspect() {
+        let square = manual_dimensions(Some((1000, 1010)));
+        assert_eq!(square.0, square.1);
+        let wide = manual_dimensions(Some((1150, 850)));
+        assert!(wide.0 > wide.1);
+        assert_eq!(manual_dimensions(None), wide);
+    }
 }
 
 pub fn box_size(platform: Platform) -> (u32, u32) {
