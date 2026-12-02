@@ -17,6 +17,7 @@ pub struct Prefetch {
     read: Option<PathBuf>,
     turn: Arc<AtomicU64>,
     worker: Option<JoinHandle<u64>>,
+    started: bool,
 }
 
 impl Prefetch {
@@ -27,6 +28,11 @@ impl Prefetch {
             self.turn.fetch_add(1, Ordering::Relaxed);
             return;
         };
+        // Nothing has been browsed yet, so there is no scrolling to debounce.
+        let first = !std::mem::replace(&mut self.started, true);
+        if first {
+            self.resting = Some((rom.to_path_buf(), now));
+        }
         let since = match &self.resting {
             Some((at, since)) if at == rom => *since,
             _ => {
@@ -36,7 +42,9 @@ impl Prefetch {
                 return;
             }
         };
-        if now.saturating_sub(since) < PREFETCH_REST_MS || self.read.as_deref() == Some(rom) {
+        if (!first && now.saturating_sub(since) < PREFETCH_REST_MS)
+            || self.read.as_deref() == Some(rom)
+        {
             return;
         }
         self.read = Some(rom.to_path_buf());

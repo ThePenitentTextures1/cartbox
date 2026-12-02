@@ -12,11 +12,28 @@ fn rom(dir: &Path, name: &str, len: usize) -> PathBuf {
     p
 }
 
+fn browsed(d: &Path) -> Prefetch {
+    let mut p = Prefetch::default();
+    p.browse(Some(&rom(d, "first.gba", 1)), 0);
+    p.wait();
+    p
+}
+
+#[test]
+fn the_first_cart_on_the_shelf_is_read_without_resting() {
+    let d = tempfile::tempdir().unwrap();
+    let a = rom(d.path(), "a.gba", 3 << 20);
+    let mut p = Prefetch::default();
+    p.browse(Some(&a), 1_000);
+    assert_eq!(p.reading(), Some(a.as_path()));
+    assert_eq!(p.wait(), Some(3 << 20));
+}
+
 #[test]
 fn a_cart_is_read_once_it_has_been_rested_on() {
     let d = tempfile::tempdir().unwrap();
     let a = rom(d.path(), "a.gba", 3 << 20);
-    let mut p = Prefetch::default();
+    let mut p = browsed(d.path());
     p.browse(Some(&a), 1_000);
     p.browse(Some(&a), 1_000 + PREFETCH_REST_MS - 1);
     assert_eq!(p.reading(), None, "read before the cart was rested on");
@@ -31,7 +48,7 @@ fn scrolling_past_carts_reads_none_of_them() {
     let carts: Vec<_> = (0..4)
         .map(|i| rom(d.path(), &format!("{i}.gba"), 1 << 20))
         .collect();
-    let mut p = Prefetch::default();
+    let mut p = browsed(d.path());
     for (i, c) in carts.iter().enumerate() {
         p.browse(Some(c), i as u64 * (PREFETCH_REST_MS / 2));
         assert_eq!(
@@ -49,7 +66,6 @@ fn a_cart_is_not_read_again_while_it_stays_selected() {
     let a = rom(d.path(), "a.gba", 1 << 20);
     let mut p = Prefetch::default();
     p.browse(Some(&a), 0);
-    p.browse(Some(&a), PREFETCH_REST_MS);
     assert!(p.wait().is_some());
     p.browse(Some(&a), 10 * PREFETCH_REST_MS);
     assert_eq!(p.wait(), None, "the same cart was read twice");
@@ -60,7 +76,7 @@ fn leaving_the_shelf_and_coming_back_waits_for_a_fresh_rest() {
     let d = tempfile::tempdir().unwrap();
     let a = rom(d.path(), "a.gba", 1 << 20);
     let b = rom(d.path(), "b.gba", 1 << 20);
-    let mut p = Prefetch::default();
+    let mut p = browsed(d.path());
     p.browse(Some(&a), 0);
     p.browse(None, PREFETCH_REST_MS / 2);
     p.browse(Some(&b), PREFETCH_REST_MS);

@@ -1213,13 +1213,7 @@ impl App {
         let (_, faces, _) = self.selected_box()?;
         let back = matches!(
             self.box_scene,
-            BoxScene::FlippingBack { .. }
-                | BoxScene::Back { .. }
-                | BoxScene::FlippingFront { .. }
-                | BoxScene::Opening { .. }
-                | BoxScene::Open { .. }
-                | BoxScene::Closing { .. }
-                | BoxScene::PreparingClose { .. }
+            BoxScene::FlippingBack { .. } | BoxScene::Back { .. } | BoxScene::FlippingFront { .. }
         ) && faces.back == faces.front
             && faces.back_size != (0, 1);
         let flap = matches!(

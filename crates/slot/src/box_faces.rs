@@ -756,65 +756,60 @@ fn load_details(
                     CartFace { rgba, w, h }
                 }
             });
-        let flap_art = if flap && cached.is_none() {
-            match image.as_ref() {
-                Some(image) => back_colour(&image.rgba, image.w, image.h).and_then(|color| {
-                    save_flap_colour(root, cart, color);
-                    flap_colour(color)
-                }),
-                None => flap_colour([0, 0, 0]),
-            }
-        } else {
-            None
-        };
-        (image, cached.or(flap_art))
+        let flap_art = (flap && cached.is_none()).then(|| generated_flap(root, cart, texture));
+        (image, cached.or(flap_art.flatten()))
     } else if flap {
-        let color = if cached.is_none() {
-            path.as_deref()
-                .and_then(|p| colour_from_first_row(p, texture))
-                .or_else(|| {
-                    if texture {
-                        return None;
-                    }
-                    colour_from_first_row(&box_art_file(root, cart, "texture")?, true)
-                })
-        } else {
-            None
-        };
-        let generated = match color {
-            Some(color) => {
-                save_flap_colour(root, cart, color);
-                flap_colour(color)
-            }
-            None if cached.is_none() => flap_colour([0, 0, 0]),
-            None => None,
-        };
-        (None, cached.or(generated))
+        let generated = cached
+            .is_none()
+            .then(|| generated_flap(root, cart, texture));
+        (None, cached.or(generated.flatten()))
     } else {
         (None, None)
     }
 }
 
-fn colour_from_first_row(path: &Path, texture: bool) -> Option<[u8; 3]> {
+fn generated_flap(root: &Path, cart: &Cart, texture: bool) -> Option<CartFace> {
+    let source = if texture {
+        box_art_file(root, cart, "texture")
+    } else {
+        box_art_file(root, cart, "side")
+    };
+    match source.and_then(|path| colour_from_side(&path, texture)) {
+        Some(color) => {
+            save_flap_colour(root, cart, color);
+            flap_colour(color)
+        }
+        None => flap_colour([0, 0, 0]),
+    }
+}
+
+/// Samples the middle of the side panel's left edge, reading only the rows
+/// needed to reach it. In a texture atlas the side panel starts after the
+/// square back face.
+fn colour_from_side(path: &Path, texture: bool) -> Option<[u8; 3]> {
     let file = std::fs::File::open(path).ok()?;
     let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     decoder.set_limits(png::Limits { bytes: 64 << 20 });
     let mut reader = decoder.read_info().ok()?;
     let info = reader.info();
-    if info.interlaced || info.exif_metadata.is_some() {
-        let (rgba, w, h) = slot_ui::decode_png(path)?;
-        let width = if texture { h } else { w };
-        return back_colour(&rgba, width, h);
-    }
-    let width = if texture { info.height } else { info.width };
-    if width == 0 || width > info.width {
+    let (width, height) = (info.width, info.height);
+    let left = if texture { height } else { 0 };
+    if height == 0 || left >= width {
         return None;
     }
+    if info.interlaced || info.exif_metadata.is_some() {
+        let (rgba, w, h) = slot_ui::decode_png(path)?;
+        let at = (h as usize / 2 * w as usize + left as usize) * 4;
+        return rgba.get(at..at + 3)?.try_into().ok();
+    }
     let color = reader.output_color_type().0;
-    let row = reader.next_row().ok()??;
-    let bytes = row.data();
-    let x = width as usize / 2;
+    let x = left as usize;
+    let mut row = None;
+    for _ in 0..=height / 2 {
+        row = Some(reader.next_row().ok()??);
+    }
+    let bytes = row?.data();
     let rgb = match color {
         png::ColorType::Rgb => bytes.get(x * 3..x * 3 + 3)?.try_into().ok()?,
         png::ColorType::Rgba => bytes.get(x * 4..x * 4 + 3)?.try_into().ok()?,
@@ -823,14 +818,6 @@ fn colour_from_first_row(path: &Path, texture: bool) -> Option<[u8; 3]> {
         png::ColorType::Indexed => return None,
     };
     Some(rgb)
-}
-
-fn back_colour(back: &[u8], width: u32, height: u32) -> Option<[u8; 3]> {
-    if width == 0 || height == 0 {
-        return None;
-    }
-    let offset = (width as usize / 2).checked_mul(4)?;
-    back.get(offset..offset + 3)?.try_into().ok()
 }
 
 fn save_flap_colour(root: &Path, cart: &Cart, colour: [u8; 3]) {
@@ -1035,9 +1022,14 @@ mod flap_tests {
         worker.wait_selected_details_with(&mut app, &mut upload);
         let key = app.selected_box_key().unwrap();
         let faces = app.box_faces_at(key.0, key.1).unwrap();
-        assert_ne!(faces.back, faces.front);
+        assert_eq!(
+            faces.back, faces.front,
+            "startup must not wait for the back"
+        );
         assert!(faces.flap.is_some());
-        assert_eq!(jobs.try_recv().unwrap().1.stem, "Game1");
+        let preload = jobs.try_recv().unwrap();
+        assert_eq!(preload.1.stem, "Game0");
+        assert!(preload.3 && !preload.4, "the back preloads after the flap");
         app.set_box_faces(key.0, key.1, None);
         worker.wait_selected_details_with(&mut app, &mut upload);
         let mut faces = faces;
@@ -1227,33 +1219,33 @@ mod flap_tests {
     }
 
     #[test]
-    fn flap_uses_the_top_center_back_pixel_and_keeps_cardboard_white() {
-        let mut back = vec![0; 3 * 2 * 4];
-        back[4..8].copy_from_slice(&[42, 87, 136, 255]);
-        back[12..16].copy_from_slice(&[1, 2, 3, 255]);
-        let flap = flap_colour(back_colour(&back, 3, 2).unwrap()).unwrap();
+    fn flap_keeps_cardboard_white() {
+        let flap = flap_colour([42, 87, 136]).unwrap();
         let pixel = |x: usize, y: usize| &flap.rgba[(y * flap.w as usize + x) * 4..][..4];
         assert_eq!(pixel(175, 5), &[42, 87, 136, 255]);
         assert_eq!(pixel(175, 100), &[255, 255, 255, 255]);
     }
 
+    fn write_png(dir: &Path, name: &str, w: u32, h: u32, pixels: &[u8]) {
+        let file = std::fs::File::create(dir.join(name)).unwrap();
+        let mut encoder = png::Encoder::new(file, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
+    }
+
     #[test]
-    fn separate_art_defers_the_back_and_samples_it_when_opened() {
+    fn flap_samples_the_side_and_never_needs_the_back() {
         let dir = tempfile::tempdir().unwrap();
         let boxes = dir.path().join("Boxes/GBA");
         std::fs::create_dir_all(&boxes).unwrap();
-        let write = |name: &str, w, h, pixels: &[u8]| {
-            let file = std::fs::File::create(boxes.join(name)).unwrap();
-            let mut encoder = png::Encoder::new(file, w, h);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(pixels)
-                .unwrap();
-        };
-        write("Game-front.png", 4, 3, &[255; 4 * 3 * 4]);
-        write("Game-side.png", 2, 3, &[10; 2 * 3 * 4]);
+        write_png(&boxes, "Game-front.png", 4, 3, &[255; 4 * 3 * 4]);
+        let mut side = vec![10; 2 * 3 * 4];
+        side[8..12].copy_from_slice(&[12, 34, 56, 255]);
+        write_png(&boxes, "Game-side.png", 2, 3, &side);
         let cart = Cart {
             platform: slot_store::Platform::Gba,
             stem: "Game".into(),
@@ -1265,55 +1257,39 @@ mod flap_tests {
             tags: Vec::new(),
         };
         assert!(build(dir.path(), &cart).is_some());
-        assert!(load_details(dir.path(), &cart, false, true, true)
-            .0
-            .is_none());
-        let mut back = vec![0; 4 * 3 * 4];
-        back[8..12].copy_from_slice(&[12, 34, 56, 255]);
-        write("Game-back.png", 4, 3, &back);
-        let (back_art, flap) = load_details(dir.path(), &cart, false, true, true);
-        assert_eq!(back_art.unwrap().rgba, back);
+        let offset = (5 * 350 + 175) * 4;
+
+        std::fs::write(boxes.join("Game-back.png"), b"broken").unwrap();
+        let (back_art, flap) = load_details(dir.path(), &cart, false, false, true);
+        assert!(back_art.is_none());
+        assert_eq!(&flap.unwrap().rgba[offset..offset + 3], &[12, 34, 56]);
         let (pixel, w, h) = slot_ui::decode_png(&boxes.join("Game-flap.png")).unwrap();
         assert_eq!((w, h, &pixel[..3]), (1, 1, &[12, 34, 56][..]));
-        let flap = flap.unwrap();
-        let offset = (5 * flap.w as usize + 175) * 4;
-        assert_eq!(&flap.rgba[offset..offset + 3], &[12, 34, 56]);
+
         let worker = BoxFaces::spawn(dir.path().to_path_buf());
+        std::fs::remove_file(boxes.join("Game-flap.png")).unwrap();
         worker
             .details
-            .send(((0, 0), cart.clone(), false, true, true))
+            .send(((0, 0), cart.clone(), false, false, true))
             .unwrap();
-        let (_, worker_back, worker_flap) = worker
+        let (_, _, worker_flap) = worker
             .detailed
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap();
-        assert_eq!(worker_back.unwrap().rgba, back);
         assert_eq!(
             &worker_flap.unwrap().rgba[offset..offset + 3],
             &[12, 34, 56]
         );
-        let (unloaded, quick_flap) = load_details(dir.path(), &cart, false, false, true);
-        assert!(unloaded.is_none());
-        assert_eq!(&quick_flap.unwrap().rgba[offset..offset + 3], &[12, 34, 56]);
 
-        std::fs::write(boxes.join("Game-back.png"), b"broken").unwrap();
-        let mut atlas = vec![0; 7 * 3 * 4];
-        atlas[4..8].copy_from_slice(&[21, 43, 65, 255]);
-        write("Game-texture.png", 7, 3, &atlas);
+        let mut back = vec![0; 4 * 3 * 4];
+        back[8..12].copy_from_slice(&[99, 99, 99, 255]);
+        write_png(&boxes, "Game-back.png", 4, 3, &back);
         let (back_art, flap) = load_details(dir.path(), &cart, false, true, true);
-        assert_eq!(&back_art.unwrap().rgba[4..7], &[21, 43, 65]);
+        assert_eq!(back_art.unwrap().rgba, back);
         assert_eq!(&flap.unwrap().rgba[offset..offset + 3], &[12, 34, 56]);
-        std::fs::remove_file(boxes.join("Game-flap.png")).unwrap();
-        let (_, flap) = load_details(dir.path(), &cart, false, true, true);
-        assert_eq!(&flap.unwrap().rgba[offset..offset + 3], &[21, 43, 65]);
-
-        std::fs::remove_file(boxes.join("Game-back.png")).unwrap();
-        std::fs::remove_file(boxes.join("Game-texture.png")).unwrap();
-        let (back_art, flap) = load_details(dir.path(), &cart, false, true, true);
-        assert!(back_art.is_none());
-        assert_eq!(&flap.unwrap().rgba[offset..offset + 3], &[21, 43, 65]);
 
         std::fs::remove_file(boxes.join("Game-flap.png")).unwrap();
+        std::fs::remove_file(boxes.join("Game-side.png")).unwrap();
         for back in [true, false] {
             let (_, flap) = load_details(dir.path(), &cart, false, back, true);
             assert_eq!(&flap.unwrap().rgba[offset..offset + 3], &[0, 0, 0]);
@@ -1321,7 +1297,7 @@ mod flap_tests {
         }
 
         std::fs::write(boxes.join("Game-flap.png"), b"broken").unwrap();
-        write("Game-back.png", 4, 3, &back);
+        write_png(&boxes, "Game-side.png", 2, 3, &side);
         let (_, flap) = load_details(dir.path(), &cart, false, false, true);
         assert!(flap.is_some());
         assert_eq!(
@@ -1331,25 +1307,12 @@ mod flap_tests {
     }
 
     #[test]
-    fn atlas_samples_the_top_center_of_the_cropped_back() {
+    fn atlas_samples_the_middle_of_the_side_panel_edge() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("texture.png");
         let mut pixels = vec![0; 7 * 3 * 4];
-        pixels[4..8].copy_from_slice(&[21, 43, 65, 255]);
-        pixels[12..16].copy_from_slice(&[99, 99, 99, 255]);
-        {
-            let file = std::fs::File::create(&path).unwrap();
-            let mut encoder = png::Encoder::new(file, 7, 3);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder.set_depth(png::BitDepth::Eight);
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(&pixels)
-                .unwrap();
-        }
-        let flap = flap_colour(colour_from_first_row(&path, true).unwrap()).unwrap();
-        let offset = (5 * flap.w as usize + 175) * 4;
-        assert_eq!(&flap.rgba[offset..offset + 3], &[21, 43, 65]);
+        pixels[(7 + 3) * 4..(7 + 3) * 4 + 4].copy_from_slice(&[21, 43, 65, 255]);
+        write_png(dir.path(), "texture.png", 7, 3, &pixels);
+        let color = colour_from_side(&dir.path().join("texture.png"), true).unwrap();
+        assert_eq!(color, [21, 43, 65]);
     }
 }

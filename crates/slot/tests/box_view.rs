@@ -112,7 +112,7 @@ fn manual_cover_is_requested_only_for_open_box_not_carousel_or_inspection() {
 }
 
 #[test]
-fn box_details_are_requested_for_opening_and_inspection_not_the_carousel() {
+fn only_inspection_requests_the_back_while_opening_needs_just_the_flap() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     write_carousel_view(root.path(), CarouselView::Boxes).unwrap();
     let initial = common::boot(root.path());
@@ -134,7 +134,7 @@ fn box_details_are_requested_for_opening_and_inspection_not_the_carousel() {
     let mut app = prepare();
     app.apply(Action::GbaDown(Btn::A));
     app.apply(Action::GbaUp(Btn::A));
-    assert_eq!(app.box_detail_want(), Some((key.0, key.1, true, true)));
+    assert_eq!(app.box_detail_want(), Some((key.0, key.1, false, true)));
 
     let mut app = prepare();
     app.apply(Action::GbaDown(Btn::Start));
