@@ -837,3 +837,246 @@ fn fetch_box_art_stops_when_cancelled() {
         "{events:?}"
     );
 }
+
+mod bucket {
+    use super::*;
+    use slot::art::bucket::{
+        base_url, box_url, fetch_bucket_with, fetch_one, page_url, BucketKind, Outcome,
+        DEFAULT_BASE,
+    };
+    use slot_store::Platform;
+
+    const BASE: &str = "https://bucket.test/";
+    const STEM: &str = "Cubix - Race 'n Robots (USA) (En,Fr)";
+
+    fn rom_card() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("Games/GBA")).unwrap();
+        std::fs::write(d.path().join(format!("Games/GBA/{STEM}.gba")), rom(7)).unwrap();
+        d
+    }
+
+    fn cart(root: &Path) -> slot_store::Cart {
+        slot_store::scan(root).unwrap().remove(0)
+    }
+
+    fn served(urls: &[String]) -> HashMap<String, Vec<u8>> {
+        urls.iter().map(|u| (u.clone(), scan_png())).collect()
+    }
+
+    fn box_urls(angles: &[&str]) -> Vec<String> {
+        angles
+            .iter()
+            .map(|a| box_url(BASE, Platform::Gba, STEM, a))
+            .collect()
+    }
+
+    fn page_urls(pages: std::ops::RangeInclusive<u64>) -> Vec<String> {
+        pages
+            .map(|n| page_url(BASE, Platform::Gba, STEM, n))
+            .collect()
+    }
+
+    fn collect(
+        root: &Path,
+        kind: BucketKind,
+        served: &HashMap<String, Vec<u8>>,
+        offline: bool,
+    ) -> Vec<ArtEvent> {
+        let mut events = Vec::new();
+        let fetch = |url: &str| match offline {
+            true => Err(UpdateFail::Offline),
+            false => Ok(served.get(url).cloned()),
+        };
+        fetch_bucket_with(root, kind, BASE, &fetch, &|| false, &mut |e| events.push(e));
+        events
+    }
+
+    #[test]
+    fn urls_escape_names_and_mirror_the_card_layout() {
+        assert_eq!(
+            box_url(BASE, Platform::Gba, "Clash 'n Bash (U)", "front"),
+            "https://bucket.test/Boxes/GBA/Clash%20%27n%20Bash%20%28U%29-front.png"
+        );
+        assert_eq!(
+            page_url(BASE, Platform::Gb, "A,B", 3),
+            "https://bucket.test/Manuals/GB/A%2CB/A%2CB_page_3_image_1.png"
+        );
+    }
+
+    #[test]
+    fn base_url_comes_from_the_conf_with_a_default() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(base_url(d.path()), DEFAULT_BASE);
+        std::fs::create_dir_all(d.path().join("Config")).unwrap();
+        std::fs::write(
+            d.path().join("Config/bucket.conf"),
+            "url=https://x.test/a\n",
+        )
+        .unwrap();
+        assert_eq!(base_url(d.path()), "https://x.test/a/");
+        std::fs::write(d.path().join("Config/bucket.conf"), "url=ftp://x\n").unwrap();
+        assert_eq!(base_url(d.path()), DEFAULT_BASE);
+    }
+
+    #[test]
+    fn box_angles_land_where_the_store_reads_them() {
+        let d = rom_card();
+        let served = served(&box_urls(&["front", "side", "back", "flap"]));
+        let events = collect(d.path(), BucketKind::Boxes, &served, false);
+        assert!(matches!(events[0], ArtEvent::Counted(1)), "{events:?}");
+        assert!(
+            matches!(events[1], ArtEvent::BoxLanded { .. }),
+            "{events:?}"
+        );
+        assert!(
+            matches!(&events[2], ArtEvent::Done { landed: 1, missed } if missed.is_empty()),
+            "{events:?}"
+        );
+        let dir = d.path().join("Boxes/GBA");
+        for angle in ["front", "side", "back", "flap"] {
+            assert!(dir.join(format!("{STEM}-{angle}.png")).is_file(), "{angle}");
+        }
+        let c = cart(d.path());
+        assert!(slot_store::box_art(d.path(), &c).is_some());
+        let again = collect(d.path(), BucketKind::Boxes, &served, false);
+        assert!(matches!(again[0], ArtEvent::Counted(0)), "{again:?}");
+    }
+
+    #[test]
+    fn absent_front_is_missed_without_asking_for_the_rest() {
+        let d = rom_card();
+        let asked = std::sync::Mutex::new(Vec::new());
+        let fetch = |url: &str| {
+            asked.lock().unwrap().push(url.to_string());
+            Ok(None)
+        };
+        let outcome = fetch_one(d.path(), BucketKind::Boxes, &cart(d.path()), BASE, &fetch);
+        assert_eq!(outcome, Outcome::Missed);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn unreadable_images_are_not_saved() {
+        let d = rom_card();
+        let fetch = |_: &str| Ok(Some(b"<html>nope</html>".to_vec()));
+        let outcome = fetch_one(d.path(), BucketKind::Boxes, &cart(d.path()), BASE, &fetch);
+        assert_eq!(outcome, Outcome::Missed);
+        assert!(
+            !d.path().join("Boxes/GBA").exists()
+                || std::fs::read_dir(d.path().join("Boxes/GBA"))
+                    .unwrap()
+                    .count()
+                    == 0
+        );
+    }
+
+    #[test]
+    fn missing_back_is_fetched_for_an_existing_box() {
+        let d = rom_card();
+        let boxes = d.path().join("Boxes/GBA");
+        std::fs::create_dir_all(&boxes).unwrap();
+        for angle in ["front", "side"] {
+            std::fs::write(boxes.join(format!("{STEM}-{angle}.png")), scan_png()).unwrap();
+        }
+        let served = served(&box_urls(&["back", "flap"]));
+        let events = collect(d.path(), BucketKind::Boxes, &served, false);
+        assert!(
+            matches!(events[1], ArtEvent::BoxLanded { .. }),
+            "{events:?}"
+        );
+        assert!(boxes.join(format!("{STEM}-back.png")).is_file());
+        assert!(
+            !boxes.join(format!("{STEM}-flap.png")).exists(),
+            "an existing box keeps its generated flap"
+        );
+    }
+
+    #[test]
+    fn offline_aborts_the_run() {
+        let d = rom_card();
+        let events = collect(d.path(), BucketKind::Boxes, &HashMap::new(), true);
+        assert!(
+            matches!(events.last(), Some(ArtEvent::Failed(UpdateFail::Offline))),
+            "{events:?}"
+        );
+    }
+
+    fn with_box(d: &tempfile::TempDir) {
+        let boxes = d.path().join("Boxes/GBA");
+        std::fs::create_dir_all(&boxes).unwrap();
+        for angle in ["front", "side", "back"] {
+            std::fs::write(boxes.join(format!("{STEM}-{angle}.png")), scan_png()).unwrap();
+        }
+    }
+
+    #[test]
+    fn manual_pages_land_in_order_until_the_first_gap() {
+        let d = rom_card();
+        with_box(&d);
+        let served = served(&page_urls(1..=3));
+        let events = collect(d.path(), BucketKind::Manuals, &served, false);
+        assert!(
+            matches!(&events[2], ArtEvent::Done { landed: 1, .. }),
+            "{events:?}"
+        );
+        let pages = slot_store::manual_pages(d.path(), &cart(d.path())).unwrap();
+        assert_eq!(
+            pages.iter().map(|p| p.number).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        let dir = d.path().join(format!("Manuals/GBA/{STEM}"));
+        assert!(std::fs::read_dir(dir).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".part")));
+    }
+
+    #[test]
+    fn manuals_numbered_from_zero_are_found() {
+        let d = rom_card();
+        with_box(&d);
+        let urls: Vec<String> = (0..=1)
+            .map(|n| page_url(BASE, Platform::Gba, STEM, n))
+            .collect();
+        let served = served(&urls);
+        let outcome = fetch_one(
+            d.path(),
+            BucketKind::Manuals,
+            &cart(d.path()),
+            BASE,
+            &|url| Ok(served.get(url).cloned()),
+        );
+        assert_eq!(outcome, Outcome::Landed);
+        let pages = slot_store::manual_pages(d.path(), &cart(d.path())).unwrap();
+        assert_eq!(pages.len(), 2);
+    }
+
+    #[test]
+    fn manual_dropping_offline_midway_leaves_nothing_behind() {
+        let d = rom_card();
+        with_box(&d);
+        let first = page_url(BASE, Platform::Gba, STEM, 1);
+        let fetch = |url: &str| match url == first {
+            true => Ok(Some(scan_png())),
+            false => Err(UpdateFail::Offline),
+        };
+        let outcome = fetch_one(d.path(), BucketKind::Manuals, &cart(d.path()), BASE, &fetch);
+        assert_eq!(outcome, Outcome::Lost(UpdateFail::Offline));
+        let pages = slot_store::manual_pages(d.path(), &cart(d.path())).unwrap();
+        assert!(pages.is_empty());
+        let dir = d.path().join(format!("Manuals/GBA/{STEM}"));
+        assert_eq!(std::fs::read_dir(dir).map_or(0, |d| d.count()), 0);
+    }
+
+    #[test]
+    fn manuals_are_only_wanted_for_games_with_a_box() {
+        let d = rom_card();
+        let none = collect(d.path(), BucketKind::Manuals, &HashMap::new(), false);
+        assert!(matches!(none[0], ArtEvent::Counted(0)), "{none:?}");
+        with_box(&d);
+        let some = collect(d.path(), BucketKind::Manuals, &HashMap::new(), false);
+        assert!(matches!(some[0], ArtEvent::Counted(1)), "{some:?}");
+    }
+}

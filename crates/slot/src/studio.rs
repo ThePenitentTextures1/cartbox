@@ -1,3 +1,5 @@
+use crate::art::bucket::BucketKind;
+use crate::art::jobs::BucketResult;
 use slot_input::Btn;
 use slot_store::{Cart, Outline, Platform, ShellChoice, ShellFinish};
 use slot_ui::palette::{chip_grid, step, Chip, Dir, Placed};
@@ -10,6 +12,8 @@ pub enum Row {
     Color,
     Finish,
     Shape,
+    GetBox,
+    GetManual,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +62,18 @@ pub enum Effect {
     Fetch,
     Write,
     Apply(LabelKind),
+    GetBox,
+    GetManual,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BucketState {
+    #[default]
+    Idle,
+    Busy,
+    Added,
+    NotFound,
+    Failed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,6 +84,7 @@ pub enum Legend {
     ChangeVertical,
     Apply,
     Write,
+    Get,
     Move,
     Reset,
     Hex,
@@ -94,6 +111,9 @@ pub struct Studio {
     writing: bool,
     left_label: usize,
     pub marker_below: bool,
+    bucket: bool,
+    box_present: bool,
+    bucket_state: [BucketState; 2],
 }
 
 fn finish_of(shell: Shell) -> ShellFinish {
@@ -160,6 +180,9 @@ impl Studio {
             },
             left_label: 0,
             marker_below: false,
+            bucket: false,
+            box_present: false,
+            bucket_state: [BucketState::Idle; 2],
             opened_ground: None,
             before_custom: (cart_shell, None),
             logo_worn: false,
@@ -181,7 +204,46 @@ impl Studio {
         if matches!(self.cart.platform, Platform::Gb | Platform::Gbc) {
             rows.push(Row::Shape);
         }
+        if self.bucket {
+            rows.push(Row::GetBox);
+            if self.box_present {
+                rows.push(Row::GetManual);
+            }
+        }
         rows
+    }
+
+    /// Offers the "Get Box" and "Get Instruction Booklet" rows; the booklet needs a box.
+    pub fn offer_bucket(&mut self, box_present: bool) {
+        self.bucket = true;
+        self.box_present = box_present;
+    }
+
+    pub fn bucket_state(&self, kind: BucketKind) -> BucketState {
+        self.bucket_state[kind as usize]
+    }
+
+    pub fn bucket_done(&mut self, kind: BucketKind, result: BucketResult) {
+        self.bucket_state[kind as usize] = match result {
+            BucketResult::Added => BucketState::Added,
+            BucketResult::NotFound => BucketState::NotFound,
+            BucketResult::Failed => BucketState::Failed,
+        };
+        if kind == BucketKind::Boxes && result == BucketResult::Added {
+            self.box_present = true;
+        }
+    }
+
+    fn get(&mut self, kind: BucketKind) -> Option<Effect> {
+        let state = &mut self.bucket_state[kind as usize];
+        if *state == BucketState::Busy {
+            return None;
+        }
+        *state = BucketState::Busy;
+        Some(match kind {
+            BucketKind::Boxes => Effect::GetBox,
+            BucketKind::Manuals => Effect::GetManual,
+        })
     }
 
     fn wearing_old_logo(&self) -> bool {
@@ -480,6 +542,8 @@ impl Studio {
                     at: self.chip_in_use(Target::Label),
                 }
             }
+            (Btn::A, Row::GetBox) => return self.get(BucketKind::Boxes),
+            (Btn::A, Row::GetManual) => return self.get(BucketKind::Manuals),
             (Btn::Left | Btn::Right, Row::Finish) => self.step_finish(btn == Btn::Right),
             (Btn::Left | Btn::Right, Row::Shape) => self.step_shape(btn == Btn::Right),
             _ => {}
@@ -706,6 +770,7 @@ impl Studio {
         match self.screen {
             Screen::List { .. } => match self.row() {
                 Some(Row::Finish | Row::Shape) => vec![Legend::Back, Legend::Change],
+                Some(Row::GetBox | Row::GetManual) => vec![Legend::Back, Legend::Get],
                 _ => vec![Legend::Back, Legend::Open],
             },
             Screen::Sheet { at } => match self.sheet.get(at) {

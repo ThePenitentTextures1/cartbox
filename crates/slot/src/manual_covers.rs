@@ -159,6 +159,19 @@ impl ManualCovers {
         }
     }
 
+    /// Drops a game's cached cover and pages after new booklet pages were written for it.
+    pub fn forget(&mut self, platform: slot_store::Platform, stem: &str) {
+        let same = |cart: &Cart| cart.platform == platform && cart.stem == stem;
+        if let Some(at) = self.cache.iter().position(|entry| same(&entry.cart)) {
+            if let Some(entry) = self.cache.remove(at) {
+                self.free.extend(entry.texture);
+            }
+        }
+        if self.wanted.as_ref().is_some_and(same) {
+            self.wanted = None;
+        }
+    }
+
     pub fn sync(&mut self, app: &mut App, compositor: &mut Compositor) {
         self.sync_with(
             app,

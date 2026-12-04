@@ -183,8 +183,24 @@ pub fn kind_name(kind: LabelKind) -> &'static str {
     }
 }
 
-fn row_name(row: Row) -> &'static str {
+fn row_name(s: &Studio, row: Row) -> &'static str {
+    use crate::art::bucket::BucketKind;
+    use crate::studio::BucketState as B;
     match row {
+        Row::GetBox => match s.bucket_state(BucketKind::Boxes) {
+            B::Idle => "Get Box",
+            B::Busy => "Getting Box...",
+            B::Added => "Box Added",
+            B::NotFound => "Box Not Found",
+            B::Failed => "Box Failed",
+        },
+        Row::GetManual => match s.bucket_state(BucketKind::Manuals) {
+            B::Idle => "Get Instruction Booklet",
+            B::Busy => "Getting Booklet...",
+            B::Added => "Booklet Added",
+            B::NotFound => "Booklet Not Found",
+            B::Failed => "Booklet Failed",
+        },
         Row::Label => "Label Printer",
         Row::LabelColor => "Label Color",
         Row::Color => "Shell Color",
@@ -206,7 +222,7 @@ fn row_choice(s: &Studio, row: Row) -> Option<(&'static str, usize)> {
             Outline::Notched => ("Notched", 1),
             Outline::Rounded => ("Rounded", 2),
         }),
-        Row::Label | Row::LabelColor | Row::Color => None,
+        Row::Label | Row::LabelColor | Row::Color | Row::GetBox | Row::GetManual => None,
     }
 }
 
@@ -232,7 +248,7 @@ fn list(s: &Studio, row: usize, left: f32, right: f32, out: &mut Vec<Item>) {
     for (i, r) in rows.iter().enumerate() {
         let alpha = if i == row { 1.0 } else { 0.6 };
         out.push(Item::Text {
-            text: row_name(*r).into(),
+            text: row_name(s, *r).into(),
             style: Style::Heading,
             align: Align::Center,
             x: mid,

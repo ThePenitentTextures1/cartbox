@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use slot_store::{Cart, Platform};
 
+use super::bucket::{self, BucketKind};
 use super::index::{ArtIndex, Entry, Look};
 use super::make::{self, Kind};
 use super::rom;
@@ -20,8 +21,10 @@ const FETCH_THREADS: usize = 3;
 pub enum ArtJob {
     FetchMissing(Kind),
     FetchBoxArt,
+    FetchBucket(BucketKind),
     Cancel,
     StudioFetch(Cart),
+    StudioBucket(Cart, BucketKind),
     StudioClose {
         cart: Cart,
         ground: Option<[u8; 3]>,
@@ -41,6 +44,13 @@ pub struct StudioArt {
     pub failed: Option<UpdateFail>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BucketResult {
+    Added,
+    NotFound,
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ArtEvent {
     Counted(usize),
@@ -55,6 +65,16 @@ pub enum ArtEvent {
     BoxLanded {
         stem: String,
         platform: Platform,
+    },
+    ManualLanded {
+        stem: String,
+        platform: Platform,
+    },
+    StudioBucket {
+        kind: BucketKind,
+        stem: String,
+        platform: Platform,
+        result: BucketResult,
     },
     Done {
         landed: usize,
@@ -541,6 +561,8 @@ impl Runs {
 enum Work {
     Fetch(Kind, Arc<AtomicBool>),
     Boxes(Arc<AtomicBool>),
+    Bucket(BucketKind, Arc<AtomicBool>),
+    StudioBucket(Cart, BucketKind),
     Studio(Cart),
     Close(Cart, Option<[u8; 3]>, Option<Look>),
 }
@@ -560,8 +582,14 @@ impl ArtJobs for ArtQueue {
             ArtJob::FetchBoxArt => {
                 let _ = self.jobs.send(Work::Boxes(self.runs.start()));
             }
+            ArtJob::FetchBucket(kind) => {
+                let _ = self.jobs.send(Work::Bucket(kind, self.runs.start()));
+            }
             ArtJob::StudioFetch(cart) => {
                 let _ = self.jobs.send(Work::Studio(cart));
+            }
+            ArtJob::StudioBucket(cart, kind) => {
+                let _ = self.jobs.send(Work::StudioBucket(cart, kind));
             }
             ArtJob::StudioClose { cart, ground, look } => {
                 let _ = self.jobs.send(Work::Close(cart, ground, look));
@@ -592,6 +620,10 @@ pub fn art_jobs(root: PathBuf) -> Box<dyn ArtJobs> {
                     }
                 }
                 Work::Boxes(flag) => run_boxes(&root, &flag, &tx),
+                Work::Bucket(kind, flag) => run_bucket(&root, kind, &flag, &tx),
+                Work::StudioBucket(cart, kind) => {
+                    let _ = tx.send(studio_bucket(&root, &cart, kind));
+                }
                 Work::Studio(cart) => {
                     let _ = tx.send(ArtEvent::StudioArt(studio_run(&root, &cart)));
                 }
@@ -645,6 +677,35 @@ fn studio_run(root: &Path, cart: &Cart) -> StudioArt {
     };
     let agent = update::agent(update::DOWNLOAD_TIMEOUT);
     studio_art_with(root, cart, &index, &mut |url| fetch_art(&agent, url))
+}
+
+fn run_bucket(root: &Path, kind: BucketKind, cancel: &AtomicBool, tx: &Sender<ArtEvent>) {
+    let (base, agent) = (bucket::base_url(root), bucket::agent());
+    bucket::fetch_bucket_with(
+        root,
+        kind,
+        &base,
+        &|url| bucket::get(&agent, url),
+        &|| cancel.load(Ordering::SeqCst),
+        &mut |event| {
+            let _ = tx.send(event);
+        },
+    );
+}
+
+fn studio_bucket(root: &Path, cart: &Cart, kind: BucketKind) -> ArtEvent {
+    let (base, agent) = (bucket::base_url(root), bucket::agent());
+    let outcome = bucket::fetch_one(root, kind, cart, &base, &|url| bucket::get(&agent, url));
+    ArtEvent::StudioBucket {
+        kind,
+        stem: cart.stem.clone(),
+        platform: cart.platform,
+        result: match outcome {
+            bucket::Outcome::Landed | bucket::Outcome::Kept => BucketResult::Added,
+            bucket::Outcome::Missed => BucketResult::NotFound,
+            bucket::Outcome::Lost(_) => BucketResult::Failed,
+        },
+    }
 }
 
 fn run(root: &Path, kind: Kind, cancel: &AtomicBool, tx: &Sender<ArtEvent>) {

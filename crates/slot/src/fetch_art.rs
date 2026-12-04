@@ -69,6 +69,7 @@ pub struct Scene {
 pub struct Run {
     pub kind: Option<Kind>,
     pub boxes: bool,
+    pub manuals: bool,
     pub counted: bool,
     pub total: usize,
     pub played: usize,
@@ -108,6 +109,14 @@ impl Run {
         }
     }
 
+    pub fn manuals() -> Run {
+        Run {
+            boxes: true,
+            manuals: true,
+            ..Run::default()
+        }
+    }
+
     pub fn new(kind: Kind) -> Run {
         Run {
             kind: Some(kind),
@@ -135,10 +144,10 @@ impl Run {
                 self.carts.push(cart.clone());
                 self.queue.push_back(cart);
             }
-            ArtEvent::BoxLanded { .. } => self.landed += 1,
+            ArtEvent::BoxLanded { .. } | ArtEvent::ManualLanded { .. } => self.landed += 1,
             ArtEvent::Missed { stem } => self.missed.push(stem),
             ArtEvent::Done { .. } => self.finished = true,
-            ArtEvent::StudioArt(_) | ArtEvent::StudioSaved(_) => {}
+            ArtEvent::StudioArt(_) | ArtEvent::StudioSaved(_) | ArtEvent::StudioBucket { .. } => {}
             ArtEvent::Failed(f) => {
                 self.failed = Some(f);
                 self.finished = true;

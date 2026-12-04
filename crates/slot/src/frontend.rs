@@ -215,6 +215,7 @@ fn sync_studio(app: &mut App, compositor: &mut Compositor, st: &mut StudioSync) 
             (Legend::Open, G::A, "Open"),
             (Legend::Apply, G::A, "Apply"),
             (Legend::Write, G::A, "Write"),
+            (Legend::Get, G::A, "Get"),
             (Legend::Change, G::LeftRight, "Change"),
             (Legend::ChangeVertical, G::UpDown, "Change"),
             (Legend::Move, G::LeftRight, "Move"),
@@ -1375,6 +1376,9 @@ impl Frontend {
         }
         sync_clock(self.session.app_mut(), compositor, &mut self.clocks);
         sync_box_art(self.session.app_mut(), compositor, &mut self.box_art);
+        for (platform, stem) in self.session.app_mut().take_manual_landed() {
+            self.manual_covers.forget(platform, &stem);
+        }
         sync_binding_faces(self.session.app_mut(), compositor);
         sync_about(self.session.app_mut(), compositor, &mut self.about);
         sync_update(self.session.app_mut(), compositor, &mut self.update_text);

@@ -1318,7 +1318,7 @@ impl App {
     pub fn shed_box_faces(&mut self) -> Vec<TexId> {
         let neighbours = self.neighbour_shelves();
         let radius = Shelf::box_visible_radius(self.canvas());
-        let mut shed = Vec::new();
+        let mut shed = std::mem::take(&mut self.box_shed);
         for (at, (_, shelf)) in self.shelves.iter_mut().enumerate() {
             let keep = if self.carousel_view == CarouselView::Cartridges {
                 Vec::new()

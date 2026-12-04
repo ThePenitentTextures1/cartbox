@@ -25,7 +25,8 @@ use slot_ui::{
     GBA_SEATS, HINT_EDGE, HOP_LIFT, MOUTH_H, REPEAT_DELAY_MS, SHADOW_H, SHADOW_W, TURN_PAD,
 };
 
-use crate::art::jobs::{no_art_jobs, ArtEvent, ArtJob, ArtJobs};
+use crate::art::bucket::BucketKind;
+use crate::art::jobs::{no_art_jobs, ArtEvent, ArtJob, ArtJobs, BucketResult};
 use crate::art::make::Kind as ArtKind;
 use crate::audio::Sfx;
 use crate::ble::{Ble, BleWant, Heard};
@@ -650,6 +651,8 @@ pub struct App {
     collections: Vec<Collection>,
     shelf_at: usize,
     orphaned: Vec<TexId>,
+    box_shed: Vec<TexId>,
+    manual_landed: Vec<(Platform, String)>,
     play_held: Option<Millis>,
     held_dir: Option<(Btn, Millis, usize)>,
     refusal: Option<Refusal>,
@@ -1218,6 +1221,8 @@ impl App {
             collections: Vec::new(),
             shelf_at,
             orphaned: Vec::new(),
+            box_shed: Vec::new(),
+            manual_landed: Vec::new(),
             play_held: None,
             held_dir: None,
             refusal: None,
@@ -3082,6 +3087,8 @@ impl App {
             | QuickRow::RommDisconnect
             | QuickRow::DateTime
             | QuickRow::FetchArt
+            | QuickRow::FetchBoxes
+            | QuickRow::FetchManuals
             | QuickRow::Network
             | QuickRow::Wifi
             | QuickRow::Networks
@@ -6673,7 +6680,13 @@ impl App {
 
     fn open_quick_row(&mut self, row: QuickRow) {
         match row {
-            QuickRow::Server | QuickRow::Romm | QuickRow::FetchArt if !self.wifi_up() => {
+            QuickRow::Server
+            | QuickRow::Romm
+            | QuickRow::FetchArt
+            | QuickRow::FetchBoxes
+            | QuickRow::FetchManuals
+                if !self.wifi_up() =>
+            {
                 self.set_update(Some(UpdateState::Notice(NetNotice::NoNetwork)));
             }
             #[cfg(feature = "nds")]
@@ -6685,6 +6698,8 @@ impl App {
             }
             QuickRow::About => self.phase = Phase::About,
             QuickRow::FetchArt => self.open_fetch_missing_art(),
+            QuickRow::FetchBoxes => self.open_fetch_bucket(BucketKind::Boxes),
+            QuickRow::FetchManuals => self.open_fetch_bucket(BucketKind::Manuals),
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => self.open_fetch_box_art(),
             QuickRow::CheckUpdates => self.open_check_for_updates(),
@@ -7183,6 +7198,8 @@ impl App {
             | QuickRow::ControlsInGame
             | QuickRow::LidOff
             | QuickRow::FetchArt
+            | QuickRow::FetchBoxes
+            | QuickRow::FetchManuals
             | QuickRow::Network
             | QuickRow::Wifi
             | QuickRow::WifiPower
@@ -11710,6 +11727,16 @@ impl App {
                 Some(LabelTag::Text(ground)) => studio.adopt_text(ground),
                 None => {}
             }
+            if wifi
+                && self.root.is_some()
+                && crate::box_art_fetch::system_id(studio.cart.platform).is_some()
+            {
+                let present = self
+                    .root
+                    .as_deref()
+                    .is_some_and(|root| slot_store::box_art(root, &studio.cart).is_some());
+                studio.offer_bucket(present);
+            }
             self.studio = Some(studio);
             self.studio_art = None;
             self.studio_session += 1;
@@ -11727,6 +11754,15 @@ impl App {
                 self.fetch_studio_art();
             }
         }
+    }
+
+    fn studio_get(&mut self, kind: BucketKind) {
+        let Some(cart) = self.studio.as_ref().map(|s| s.cart.clone()) else {
+            return;
+        };
+        self.art_pending += 1;
+        self.hold_wifi();
+        self.art_jobs.ask(ArtJob::StudioBucket(cart, kind));
     }
 
     fn fetch_studio_art(&mut self) {
@@ -11937,6 +11973,47 @@ impl App {
         let since = *self.wifi_wanted_at.get_or_insert(now);
         if now.saturating_sub(since) >= WIFI_SETTLE_MS {
             self.hold_wifi();
+        }
+    }
+
+    fn rebox(&mut self, platform: Platform, stem: &str) {
+        for (_, shelf) in self.shelves.iter_mut() {
+            for i in 0..shelf.carts.len() {
+                if shelf.carts[i].platform == platform && shelf.carts[i].stem == stem {
+                    if let Some(faces) = shelf.take_box_faces(i) {
+                        self.box_shed.extend([faces.front, faces.side]);
+                        if faces.back != faces.front {
+                            self.box_shed.push(faces.back);
+                        }
+                        self.box_shed.extend(faces.flap);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Games whose booklet pages just landed, so cached covers can be dropped.
+    pub fn take_manual_landed(&mut self) -> Vec<(Platform, String)> {
+        std::mem::take(&mut self.manual_landed)
+    }
+
+    fn studio_bucket_done(
+        &mut self,
+        kind: BucketKind,
+        platform: Platform,
+        stem: &str,
+        result: BucketResult,
+    ) {
+        let added = result == BucketResult::Added;
+        match (kind, added) {
+            (BucketKind::Boxes, true) => self.rebox(platform, stem),
+            (BucketKind::Manuals, true) => self.manual_landed.push((platform, stem.to_string())),
+            _ => {}
+        }
+        if let Some(studio) = &mut self.studio {
+            if studio.cart.platform == platform && studio.cart.stem == stem {
+                studio.bucket_done(kind, result);
+            }
         }
     }
 
@@ -13178,6 +13255,13 @@ impl App {
         match effect {
             Some(crate::studio::Effect::Close) => self.studio_closing = Some(now),
             Some(crate::studio::Effect::Fetch) if !self.studio_fetched => self.fetch_studio_art(),
+            Some(effect @ (crate::studio::Effect::GetBox | crate::studio::Effect::GetManual)) => {
+                let kind = match effect {
+                    crate::studio::Effect::GetBox => BucketKind::Boxes,
+                    _ => BucketKind::Manuals,
+                };
+                self.studio_get(kind);
+            }
             Some(crate::studio::Effect::Write) => self.studio_writing = Some(now as f64),
             Some(crate::studio::Effect::Apply(kind)) if self.studio_apply(kind) => {
                 self.studio_scene = Some(crate::studio::ApplyScene {
@@ -13219,6 +13303,19 @@ impl App {
             pick: ArtKind::Real,
             missing,
         });
+    }
+
+    fn open_fetch_bucket(&mut self, kind: BucketKind) {
+        if self.link_active() || self.root.is_none() {
+            return;
+        }
+        self.art_pending += 1;
+        self.hold_wifi();
+        self.art_jobs.ask(ArtJob::FetchBucket(kind));
+        self.fetch_art = Some(FetchArt::Running(match kind {
+            BucketKind::Boxes => ArtRun::boxes(),
+            BucketKind::Manuals => ArtRun::manuals(),
+        }));
     }
 
     #[cfg(feature = "nds")]
@@ -13370,15 +13467,21 @@ impl App {
                 "Real Label".into(),
                 "Logo Only".into(),
             ],
-            Some(FetchArt::Running(run)) if run.boxes => match (run.stopping, run.counted) {
-                (true, _) => vec!["Stopping".into()],
-                (false, true) => vec![
-                    "Fetching Box Art".into(),
-                    format!("{} of {}", run.landed + run.missed.len(), run.total),
-                ],
-                (false, false) if !self.wifi_up() => vec!["Connecting to Wi-Fi".into()],
-                (false, false) => vec!["Fetching Box Art".into()],
-            },
+            Some(FetchArt::Running(run)) if run.boxes => {
+                let title = match run.manuals {
+                    true => "Fetching Booklets",
+                    false => "Fetching Box Art",
+                };
+                match (run.stopping, run.counted) {
+                    (true, _) => vec!["Stopping".into()],
+                    (false, true) => vec![
+                        title.into(),
+                        format!("{} of {}", run.landed + run.missed.len(), run.total),
+                    ],
+                    (false, false) if !self.wifi_up() => vec!["Connecting to Wi-Fi".into()],
+                    (false, false) => vec![title.into()],
+                }
+            }
             Some(FetchArt::Running(run)) => match &run.scene {
                 None if (run.skipping || run.closing.is_some()) && !run.stopping => vec![
                     "Applying Labels".into(),
@@ -13854,8 +13957,22 @@ impl App {
                     | ArtEvent::Failed(_)
                     | ArtEvent::StudioArt(_)
                     | ArtEvent::StudioSaved(_)
+                    | ArtEvent::StudioBucket { .. }
             ) {
                 self.art_pending = self.art_pending.saturating_sub(1);
+            }
+            match &event {
+                ArtEvent::BoxLanded { stem, platform } => self.rebox(*platform, stem),
+                ArtEvent::ManualLanded { stem, platform } => {
+                    self.manual_landed.push((*platform, stem.clone()));
+                }
+                ArtEvent::StudioBucket {
+                    kind,
+                    stem,
+                    platform,
+                    result,
+                } => self.studio_bucket_done(*kind, *platform, stem, *result),
+                _ => {}
             }
             match (&mut self.fetch_art, event) {
                 (_, ArtEvent::StudioSaved(stem)) => {
