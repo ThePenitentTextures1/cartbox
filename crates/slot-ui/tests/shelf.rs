@@ -34,6 +34,7 @@ fn moving_collection_items_keeps_box_faces_with_their_games() {
         side_size: (20, 100),
         back_size: (100, 100),
         japanese: false,
+        bottom_side: false,
         pivot: [120.0, 50.0],
         front_center: [170.0, 50.0],
     };

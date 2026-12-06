@@ -2,7 +2,7 @@ use slot_gfx::{Canvas, Draw, TexId, OUT_H, OUT_W};
 use slot_store::{Cart, Platform};
 
 use crate::board::{board_in, Placed};
-use crate::box_rotation::{box_rotation_width, draw_rotated_box};
+use crate::box_rotation::{box_rotation_width, box_tilt_size, draw_rotated_box, draw_tilted_box};
 use crate::cart::{cart_box, label_colour, label_rect, label_text, shelf_shape, CART_H, CART_W};
 use crate::hud::Millis;
 use crate::silhouette::GbShell;
@@ -48,7 +48,7 @@ pub fn box_view_dimensions(cart: &Cart, japanese: bool) -> (f32, f32, f32) {
     }
     let (front_width_mm, front_height_mm, depth_mm) = match cart.platform {
         Platform::Gbav => (124.0 * 139.0 / 190.0, 124.0, 124.0 * 27.0 / 190.0),
-        Platform::Gba if japanese => (90.0, 138.0, 24.0),
+        Platform::Gba if japanese => (138.0, 90.0, 24.0),
         Platform::Gba => (125.0, 125.0, 24.0),
         Platform::Gb | Platform::Gbc if japanese => (100.0, 124.0, 22.0),
         Platform::Gb | Platform::Gbc => (125.0, 125.0, 28.0),
@@ -146,6 +146,8 @@ pub struct BoxFaceTextures {
     pub back_size: (u32, u32),
     /// Whether the ROM identifies a Japanese release.
     pub japanese: bool,
+    /// Japanese GBA boxes: `side` is the bottom face and the spine uses `flap`.
+    pub bottom_side: bool,
     /// Spine/front seam in the flattened net's pixel coordinates, not the 3D pivot.
     pub pivot: [f32; 2],
     /// Front-face center in the flattened net's pixel coordinates.
@@ -651,10 +653,14 @@ impl Shelf {
         if self.box_view && !is_ds(cart.platform) {
             let t = (slot as f32 - u).abs().min(1.0);
             let width = if let Some(faces) = self.box_faces(index) {
-                box_rotation_width(
-                    box_view_dimensions(cart, faces.japanese),
-                    t * std::f32::consts::FRAC_PI_2,
-                ) * BOX_VIEW_SCALE
+                let dimensions = box_view_dimensions(cart, faces.japanese);
+                let angle = t * std::f32::consts::FRAC_PI_2;
+                let width = if faces.bottom_side {
+                    box_tilt_size(dimensions, angle).0
+                } else {
+                    box_rotation_width(dimensions, angle)
+                };
+                width * BOX_VIEW_SCALE
             } else {
                 let full = cart_box(cart.platform).0 as f32;
                 let small = loose_cart_dimensions(cart).0 * BOX_VIEW_SCALE;
@@ -892,9 +898,14 @@ impl Shelf {
             let (w, h) = if let Some(faces) = box_faces {
                 let dimensions = box_view_dimensions(cart, faces.japanese);
                 let angle = t * std::f32::consts::FRAC_PI_2;
+                let (width, height) = if faces.bottom_side {
+                    box_tilt_size(dimensions, angle)
+                } else {
+                    (box_rotation_width(dimensions, angle), dimensions.1)
+                };
                 (
-                    box_rotation_width(dimensions, angle) * BOX_VIEW_SCALE * scale,
-                    dimensions.1 * BOX_VIEW_SCALE * scale,
+                    width * BOX_VIEW_SCALE * scale,
+                    height * BOX_VIEW_SCALE * scale,
                 )
             } else if self.box_view && !is_ds(cart.platform) {
                 let (width, height) = loose_cart_dimensions(cart);
@@ -949,7 +960,12 @@ impl Shelf {
                 {
                     let (front_w, front_h, depth) = box_view_dimensions(cart, box_faces.japanese);
                     let s = BOX_VIEW_SCALE * scale;
-                    draw_rotated_box(
+                    let draw = if box_faces.bottom_side {
+                        draw_tilted_box
+                    } else {
+                        draw_rotated_box
+                    };
+                    draw(
                         box_faces,
                         (front_w * s, front_h * s, depth * s),
                         t * std::f32::consts::FRAC_PI_2,

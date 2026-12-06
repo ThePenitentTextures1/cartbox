@@ -1316,6 +1316,7 @@ fn kid_with_open_box() -> Kid {
                 side_size: (20, 100),
                 back_size: (100, 100),
                 japanese: false,
+                bottom_side: false,
                 pivot: [120.0, 50.0],
                 front_center: [170.0, 50.0],
             }),

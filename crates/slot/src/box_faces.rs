@@ -497,6 +497,10 @@ impl BoxFaces {
         }
         self.failed_back.remove(&key);
         self.failed_flap.remove(&key);
+        let bottom_side = art.as_ref().is_some_and(|art| art.japanese)
+            && building_cart
+                .as_ref()
+                .is_some_and(|cart| cart.platform == slot_store::Platform::Gba);
         let faces = art.map(|art| {
             if let Some(cart) = building_cart {
                 self.sources.insert(cart.rom, art.texture);
@@ -512,6 +516,7 @@ impl BoxFaces {
                 side_size: (art.side.w, art.side.h),
                 back_size: (0, 0),
                 japanese: art.japanese,
+                bottom_side,
                 pivot: art.pivot,
                 front_center: art.front_center,
             }
@@ -928,6 +933,7 @@ mod flap_tests {
                     side_size: (20, 100),
                     back_size: (0, 0),
                     japanese: false,
+                    bottom_side: false,
                     pivot: [120.0, 50.0],
                     front_center: [170.0, 50.0],
                 }),
@@ -994,6 +1000,7 @@ mod flap_tests {
                     side_size: (20, 100),
                     back_size: (0, 0),
                     japanese: false,
+                    bottom_side: false,
                     pivot: [120.0, 50.0],
                     front_center: [170.0, 50.0],
                 }),
@@ -1081,6 +1088,7 @@ mod flap_tests {
                     side_size: (20, 100),
                     back_size: (0, 0),
                     japanese: false,
+                    bottom_side: false,
                     pivot: [120.0, 50.0],
                     front_center: [170.0, 50.0],
                 }),

@@ -1,4 +1,4 @@
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 #[cfg(target_os = "macos")]
 use slot_gfx::{Compositor, HeadlessSurface, OUT_H, OUT_W};
@@ -17,6 +17,7 @@ fn textures(id: usize) -> BoxFaceTextures {
         side_size: (20, 100),
         back_size: (100, 100),
         japanese: false,
+        bottom_side: false,
         pivot: [120.0, 50.0],
         front_center: [170.0, 50.0],
     }
@@ -441,4 +442,47 @@ fn a_missing_box_uses_a_continuously_sized_cartridge() {
         shelf.update(0.06);
         assert_ne!(after, cart_rects(&shelf));
     }
+}
+
+#[test]
+fn bottom_hinged_boxes_tip_from_front_to_bottom() {
+    let mut tex = textures(0);
+    tex.bottom_side = true;
+    let size = (138.0, 90.0, 24.0);
+
+    let mut out = Vec::new();
+    slot_ui::draw_tilted_box(tex, size, 0.0, [300.0, 200.0], 1.0, &mut out);
+    assert_eq!(out.len(), 1);
+    assert_eq!(quad(&out[0]).0, tex.front);
+    let (w, h) = slot_ui::box_tilt_size(size, 0.0);
+    close(w, 138.0);
+    close(h, 90.0);
+
+    let mut out = Vec::new();
+    slot_ui::draw_tilted_box(tex, size, FRAC_PI_2, [300.0, 200.0], 1.0, &mut out);
+    assert_eq!(out.len(), 1);
+    assert_eq!(quad(&out[0]).0, tex.side);
+    let (w, h) = slot_ui::box_tilt_size(size, FRAC_PI_2);
+    assert!(w >= 138.0 && h >= 24.0 && h < 30.0, "{w}x{h}");
+
+    let mut out = Vec::new();
+    slot_ui::draw_tilted_box(tex, size, FRAC_PI_4, [300.0, 200.0], 1.0, &mut out);
+    assert_eq!(out.len(), 2);
+}
+
+#[test]
+fn bottom_hinged_back_turn_shows_the_flap_on_the_side() {
+    let mut tex = textures(0);
+    tex.bottom_side = true;
+    tex.flap = Some(TexId::from_raw(9));
+    let mut out = Vec::new();
+    draw_rotated_box(
+        tex,
+        (138.0, 90.0, 24.0),
+        FRAC_PI_2 + 0.3,
+        [300.0, 200.0],
+        1.0,
+        &mut out,
+    );
+    assert_eq!(quad(&out[0]).0, TexId::from_raw(9));
 }
