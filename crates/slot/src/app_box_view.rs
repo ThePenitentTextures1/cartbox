@@ -1594,7 +1594,16 @@ impl App {
         let has_adapter = show_contents && self.box_adapter_available();
         let adapter_w = small_w * 62.0 / 60.0;
         let adapter_h = small_h * 37.7 / 35.0;
-        let (box_y, cart_center_y) = self.open_box_positions(cart, h, p, show_contents);
+        let rolled = faces.bottom_side;
+        // Japanese GBA boxes roll onto their side before the flap opens, and back after it closes.
+        let roll = if rolled {
+            smooth(ms / 280.0) * (1.0 - smooth((ms - 1500.0) / 150.0))
+        } else {
+            0.0
+        };
+        let (flap_w, flap_h) = if rolled { (h, w) } else { (w, h) };
+        let box_h = h + (flap_h - h) * roll;
+        let (box_y, cart_center_y) = self.open_box_positions(cart, box_h, p, show_contents);
         let origin = if matches!(
             self.box_scene,
             BoxScene::Closing { .. } | BoxScene::QuickClosing { .. }
@@ -1619,20 +1628,18 @@ impl App {
         ];
         let face_scale = (origin.scale + (scale - origin.scale) * travel) * zoom;
         let angle = origin.angle * (1.0 - travel) + self.box_turn * travel;
-        draw_flap(faces.flap, center, w, h, lid, tab, out);
+        draw_flap(faces.flap, center, flap_w, flap_h, lid, tab, out);
         let draw_box = |out: &mut Vec<Draw>| {
-            slot_ui::draw_rotated_box(
-                faces,
-                (
-                    front_w * face_scale,
-                    front_h * face_scale,
-                    depth * face_scale,
-                ),
-                angle,
-                center,
-                1.0,
-                out,
+            let size = (
+                front_w * face_scale,
+                front_h * face_scale,
+                depth * face_scale,
             );
+            if roll > 0.0 {
+                slot_ui::draw_rolled_box(faces, size, angle, roll, center, 1.0, out);
+            } else {
+                slot_ui::draw_rotated_box(faces, size, angle, center, 1.0, out);
+            }
         };
         let box_behind_cart = match self.box_scene {
             BoxScene::Opening { .. }

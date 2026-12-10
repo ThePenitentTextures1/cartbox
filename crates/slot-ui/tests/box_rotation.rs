@@ -445,7 +445,7 @@ fn a_missing_box_uses_a_continuously_sized_cartridge() {
 }
 
 #[test]
-fn bottom_hinged_boxes_tip_from_front_to_bottom() {
+fn bottom_side_boxes_stand_upright_on_their_side_and_roll_to_the_front() {
     let mut tex = textures(0);
     tex.bottom_side = true;
     let size = (138.0, 90.0, 24.0);
@@ -454,20 +454,42 @@ fn bottom_hinged_boxes_tip_from_front_to_bottom() {
     slot_ui::draw_tilted_box(tex, size, 0.0, [300.0, 200.0], 1.0, &mut out);
     assert_eq!(out.len(), 1);
     assert_eq!(quad(&out[0]).0, tex.front);
-    let (w, h) = slot_ui::box_tilt_size(size, 0.0);
+    let (w, h) = slot_ui::box_tilt_size(tex, size, 0.0);
     close(w, 138.0);
     close(h, 90.0);
+    // The front art starts at the top left corner, right-side up.
+    let Draw::PerspectiveQuad { corners, .. } = out[0] else {
+        panic!("expected a perspective quad");
+    };
+    assert!(corners[0][0] < corners[1][0] && corners[0][1] < corners[3][1]);
 
     let mut out = Vec::new();
     slot_ui::draw_tilted_box(tex, size, FRAC_PI_2, [300.0, 200.0], 1.0, &mut out);
     assert_eq!(out.len(), 1);
     assert_eq!(quad(&out[0]).0, tex.side);
-    let (w, h) = slot_ui::box_tilt_size(size, FRAC_PI_2);
-    assert!(w >= 138.0 && h >= 24.0 && h < 30.0, "{w}x{h}");
+    let (w, h) = slot_ui::box_tilt_size(tex, size, FRAC_PI_2);
+    assert!(w >= 24.0 && w < 30.0 && h >= 138.0, "{w}x{h}");
 
     let mut out = Vec::new();
     slot_ui::draw_tilted_box(tex, size, FRAC_PI_4, [300.0, 200.0], 1.0, &mut out);
     assert_eq!(out.len(), 2);
+}
+
+#[test]
+fn rolled_boxes_stand_portrait_with_the_front_art_turned_clockwise() {
+    let mut tex = textures(0);
+    tex.bottom_side = true;
+    let size = (138.0, 90.0, 24.0);
+    let (w, h) = slot_ui::box_rolled_size(tex, size, 0.0, 1.0);
+    close(w, 90.0);
+    close(h, 138.0);
+    let mut out = Vec::new();
+    slot_ui::draw_rolled_box(tex, size, 0.0, 1.0, [0.0, 0.0], 1.0, &mut out);
+    let Draw::PerspectiveQuad { corners, .. } = out[0] else {
+        panic!("expected a perspective quad");
+    };
+    // The art's top left corner lands on the portrait face's top right.
+    assert!(corners[0][0] > corners[3][0] && corners[0][1] < corners[1][1]);
 }
 
 #[test]

@@ -96,7 +96,7 @@ impl Projection {
     }
 }
 
-fn faces(textures: BoxFaceTextures, p: &Projection) -> Vec<Face> {
+fn faces(textures: BoxFaceTextures, p: &Projection, rolled: bool) -> Vec<Face> {
     let (left, right, front) = (p.left, p.right, p.front);
     let back = -front;
     let quad = |a: (f32, f32), b: (f32, f32), tex, uv| Face {
@@ -120,14 +120,20 @@ fn faces(textures: BoxFaceTextures, p: &Projection) -> Vec<Face> {
     // A projected face reverses winding when it turns away from the camera.
     let edges = p.edges();
     if edges.spine_visible() {
-        let (tex, uv) = match textures.flap.filter(|_| textures.bottom_side) {
+        let (tex, uv) = match textures.flap.filter(|_| textures.bottom_side && !rolled) {
             Some(flap) => (flap, FLAP_SPINE_UV),
             None => (textures.side, full),
         };
         result.push(quad((left, back), (left, front), tex, uv));
     }
     if edges.front_visible() {
-        result.push(quad((left, front), (right, front), textures.front, full));
+        let mut front_face = quad((left, front), (right, front), textures.front, full);
+        if rolled {
+            // The front art is turned a quarter clockwise on the portrait face.
+            front_face.corners.rotate_left(1);
+            front_face.depth.rotate_left(1);
+        }
+        result.push(front_face);
     }
     if edges.back_visible() && textures.back != textures.front {
         // Back art is read from the free edge toward the spine.
@@ -154,7 +160,7 @@ pub fn draw_rotated_box(
     let projection = Projection::new(size, angle);
     let (min, max) = projection.edges().bounds();
     let x = center[0] - (min + max) / 2.0;
-    for face in faces(textures, &projection) {
+    for face in faces(textures, &projection, false) {
         out.push(Draw::PerspectiveQuad {
             corners: face.corners.map(|p| [p[0] + x, p[1] + center[1]]),
             depth: face.depth,
@@ -165,103 +171,74 @@ pub fn draw_rotated_box(
     }
 }
 
-/// Tipping projection for boxes whose `side` art is the bottom face: the front
-/// swings up about the box centre until the bottom faces the viewer.
-struct Tilt {
+/// Faces of a box lying on its side, as seen once rolled a quarter clockwise.
+///
+/// `roll` runs from 0 (upright, front landscape) to 1 (rolled, front portrait).
+/// The art the viewer sees on the left edge when rolled is `side`, the bottom face.
+fn rolled_faces(
+    textures: BoxFaceTextures,
     size: (f32, f32, f32),
-    camera: f32,
-    sin: f32,
-    cos: f32,
+    yaw: f32,
+    roll: f32,
+) -> (Vec<Face>, [f32; 4]) {
+    let (width, height, depth) = size;
+    let projection = Projection::new((height, width, depth), yaw);
+    let mut result = faces(textures, &projection, true);
+    let (sin, cos) = (-FRAC_PI_2 * (1.0 - roll.clamp(0.0, 1.0))).sin_cos();
+    let mut bounds = [
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    ];
+    for face in &mut result {
+        for corner in &mut face.corners {
+            let [x, y] = *corner;
+            *corner = [x * cos - y * sin, x * sin + y * cos];
+            bounds = [
+                bounds[0].min(corner[0]),
+                bounds[1].min(corner[1]),
+                bounds[2].max(corner[0]),
+                bounds[3].max(corner[1]),
+            ];
+        }
+    }
+    (result, bounds)
 }
 
-impl Tilt {
-    fn new(size: (f32, f32, f32), angle: f32) -> Self {
-        let (sin, cos) = angle.clamp(0.0, FRAC_PI_2).sin_cos();
-        Self {
-            size,
-            camera: size.0.max(size.1).max(size.2) * 4.0,
-            sin,
-            cos,
-        }
+/// Projected width and height of a box rolled by `roll` and turned by `yaw`.
+pub fn box_rolled_size(
+    textures: BoxFaceTextures,
+    size: (f32, f32, f32),
+    yaw: f32,
+    roll: f32,
+) -> (f32, f32) {
+    let (_, b) = rolled_faces(textures, size, yaw, roll);
+    if b[0] > b[2] {
+        return (0.0, 0.0);
     }
-
-    fn corner(&self, x: f32, y: f32, z: f32) -> ([f32; 2], f32) {
-        let (ry, rz) = (y * self.cos - z * self.sin, y * self.sin + z * self.cos);
-        let distance = self.camera - rz + self.size.2 / 2.0;
-        let factor = self.camera / distance;
-        ([x * factor, ry * factor], distance / self.camera)
-    }
-
-    fn faces(&self, textures: BoxFaceTextures) -> Vec<Face> {
-        let (w, h, d) = (self.size.0 / 2.0, self.size.1 / 2.0, self.size.2 / 2.0);
-        let face = |points: [(f32, f32, f32); 4], tex| {
-            let projected = points.map(|(x, y, z)| self.corner(x, y, z));
-            Face {
-                corners: projected.map(|(p, _)| p),
-                depth: projected.map(|(_, depth)| depth),
-                tex,
-                uv: [0.0, 0.0, 1.0, 1.0],
-            }
-        };
-        let mut result = Vec::with_capacity(2);
-        if self.cos > 1e-4 {
-            result.push(face(
-                [(-w, -h, d), (w, -h, d), (w, h, d), (-w, h, d)],
-                textures.front,
-            ));
-        }
-        if self.sin > 1e-4 {
-            // The bottom art is stored turned a quarter clockwise, with its right edge at the front.
-            result.push(face(
-                [(-w, h, -d), (-w, h, d), (w, h, d), (w, h, -d)],
-                textures.side,
-            ));
-        }
-        result
-    }
-
-    fn bounds(&self) -> [f32; 4] {
-        let (w, h, d) = (self.size.0 / 2.0, self.size.1 / 2.0, self.size.2 / 2.0);
-        let mut b = [
-            f32::INFINITY,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::NEG_INFINITY,
-        ];
-        for x in [-w, w] {
-            for y in [-h, h] {
-                for z in [-d, d] {
-                    let ([px, py], _) = self.corner(x, y, z);
-                    b = [b[0].min(px), b[1].min(py), b[2].max(px), b[3].max(py)];
-                }
-            }
-        }
-        b
-    }
-}
-
-/// Projected width and height of a bottom-hinged box tipped by `angle`.
-pub fn box_tilt_size(size: (f32, f32, f32), angle: f32) -> (f32, f32) {
-    let b = Tilt::new(size, angle).bounds();
     (b[2] - b[0], b[3] - b[1])
 }
 
-/// Draws a bottom-hinged box tipped by `angle`, centred on `center`.
-pub fn draw_tilted_box(
+/// Draws a box rolled a quarter clockwise onto its bottom face, centred on `center`.
+///
+/// The box is `size` upright. With `roll` at 1 it stands on its long edge, front
+/// portrait, and `yaw` turns it about its vertical axis as in `draw_rotated_box`.
+pub fn draw_rolled_box(
     textures: BoxFaceTextures,
     size: (f32, f32, f32),
-    angle: f32,
+    yaw: f32,
+    roll: f32,
     center: [f32; 2],
     alpha: f32,
     out: &mut Vec<Draw>,
 ) {
-    let tilt = Tilt::new(size, angle);
-    let b = tilt.bounds();
+    let (result, b) = rolled_faces(textures, size, yaw, roll);
     let offset = [
         center[0] - (b[0] + b[2]) / 2.0,
         center[1] - (b[1] + b[3]) / 2.0,
     ];
-    for face in tilt.faces(textures) {
+    for face in result {
         out.push(Draw::PerspectiveQuad {
             corners: face.corners.map(|p| [p[0] + offset[0], p[1] + offset[1]]),
             depth: face.depth,
@@ -270,4 +247,22 @@ pub fn draw_tilted_box(
             alpha,
         });
     }
+}
+
+/// Projected width and height of a bottom-side box on the shelf at turn `angle`.
+pub fn box_tilt_size(textures: BoxFaceTextures, size: (f32, f32, f32), angle: f32) -> (f32, f32) {
+    box_rolled_size(textures, size, angle, angle / FRAC_PI_2)
+}
+
+/// Draws a bottom-side box on the shelf: its side stands upright and, as the
+/// box turns to the front, it rolls so the front ends right-side up.
+pub fn draw_tilted_box(
+    textures: BoxFaceTextures,
+    size: (f32, f32, f32),
+    angle: f32,
+    center: [f32; 2],
+    alpha: f32,
+    out: &mut Vec<Draw>,
+) {
+    draw_rolled_box(textures, size, angle, angle / FRAC_PI_2, center, alpha, out);
 }

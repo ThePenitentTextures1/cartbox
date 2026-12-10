@@ -146,7 +146,8 @@ pub struct BoxFaceTextures {
     pub back_size: (u32, u32),
     /// Whether the ROM identifies a Japanese release.
     pub japanese: bool,
-    /// Japanese GBA boxes: `side` is the bottom face and the spine uses `flap`.
+    /// Japanese GBA boxes: `side` is the bottom face, shown upright on the shelf; the
+    /// spine uses `flap` when the box turns to its back.
     pub bottom_side: bool,
     /// Spine/front seam in the flattened net's pixel coordinates, not the 3D pivot.
     pub pivot: [f32; 2],
@@ -656,7 +657,7 @@ impl Shelf {
                 let dimensions = box_view_dimensions(cart, faces.japanese);
                 let angle = t * std::f32::consts::FRAC_PI_2;
                 let width = if faces.bottom_side {
-                    box_tilt_size(dimensions, angle).0
+                    box_tilt_size(faces, dimensions, angle).0
                 } else {
                     box_rotation_width(dimensions, angle)
                 };
@@ -899,7 +900,7 @@ impl Shelf {
                 let dimensions = box_view_dimensions(cart, faces.japanese);
                 let angle = t * std::f32::consts::FRAC_PI_2;
                 let (width, height) = if faces.bottom_side {
-                    box_tilt_size(dimensions, angle)
+                    box_tilt_size(faces, dimensions, angle)
                 } else {
                     (box_rotation_width(dimensions, angle), dimensions.1)
                 };
