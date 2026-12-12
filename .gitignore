@@ -30,3 +30,4 @@
 .superpowers/
 /.task/
 /target-check
+/dist-release/
