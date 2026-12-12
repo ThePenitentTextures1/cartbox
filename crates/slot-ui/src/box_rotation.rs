@@ -124,7 +124,13 @@ fn faces(textures: BoxFaceTextures, p: &Projection, rolled: bool) -> Vec<Face> {
             Some(flap) => (flap, FLAP_SPINE_UV),
             None => (textures.side, full),
         };
-        result.push(quad((left, back), (left, front), tex, uv));
+        let mut spine = quad((left, back), (left, front), tex, uv);
+        if rolled {
+            // The side art's long top edge joins the front, its left end at the top.
+            spine.corners.rotate_left(1);
+            spine.depth.rotate_left(1);
+        }
+        result.push(spine);
     }
     if edges.front_visible() {
         let mut front_face = quad((left, front), (right, front), textures.front, full);

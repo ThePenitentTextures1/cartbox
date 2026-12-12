@@ -1455,7 +1455,14 @@ impl App {
             t * t * (3.0 - 2.0 * t)
         };
         let ms = t * BOX_QUICK_MS as f32;
-        let flap = (ms / BOX_QUICK_FLAP_MS as f32).clamp(0.0, 1.0);
+        // Japanese GBA boxes roll onto their side first, so the flap opens on the new top.
+        let rolled = faces.bottom_side;
+        let roll_ms = if rolled {
+            BOX_QUICK_FLAP_MS as f32 * 0.4
+        } else {
+            0.0
+        };
+        let flap = ((ms - roll_ms) / (BOX_QUICK_FLAP_MS as f32 - roll_ms)).clamp(0.0, 1.0);
         let move_box = slot_ui::ease(
             ((ms - BOX_QUICK_FLAP_MS as f32) / BOX_QUICK_SLIDE_MS as f32).clamp(0.0, 1.0),
         );
@@ -1470,13 +1477,24 @@ impl App {
             self.box_open_from
         };
         let scale = origin.scale + (slot_ui::BOX_VIEW_SCALE - origin.scale) * move_box;
-        let (w, h) = (front_w * scale, front_h * scale);
+        let shelf_roll = origin.angle / std::f32::consts::FRAC_PI_2;
+        let roll = if rolled {
+            shelf_roll + (1.0 - shelf_roll) * smooth(ms / roll_ms)
+        } else {
+            0.0
+        };
+        let (face_w, face_h) = if rolled {
+            (front_h, front_w)
+        } else {
+            (front_w, front_h)
+        };
+        let (w, h) = (face_w * scale, face_h * scale);
         let center = [
             origin.center[0] + (canvas.w / 2.0 - origin.center[0]) * move_box,
             origin.center[1]
                 + (canvas.h
-                    + front_h * slot_ui::BOX_VIEW_SCALE / 2.0
-                    + front_w * slot_ui::BOX_VIEW_SCALE * (176.0 / 700.0)
+                    + face_h * slot_ui::BOX_VIEW_SCALE / 2.0
+                    + face_w * slot_ui::BOX_VIEW_SCALE * (176.0 / 700.0)
                     - origin.center[1])
                     * move_box,
         ];
@@ -1485,14 +1503,13 @@ impl App {
         draw_flap(faces.flap, center, w, h, lid, tab, out);
         self.shelf()
             .draw_cart_at(self.shelf().index, self.quick_cart_rect(cart, origin), out);
-        slot_ui::draw_rotated_box(
-            faces,
-            (w, h, depth * scale),
-            origin.angle * (1.0 - move_box),
-            center,
-            1.0,
-            out,
-        );
+        let size = (front_w * scale, front_h * scale, depth * scale);
+        let yaw = origin.angle * (1.0 - move_box);
+        if rolled {
+            slot_ui::draw_rolled_box(faces, size, yaw, roll, center, 1.0, out);
+        } else {
+            slot_ui::draw_rotated_box(faces, size, yaw, center, 1.0, out);
+        }
     }
 
     pub(super) fn quick_cart_rect(&self, cart: &Cart, origin: boxview::BoxPose) -> [f32; 4] {

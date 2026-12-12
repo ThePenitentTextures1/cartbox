@@ -493,6 +493,38 @@ fn rolled_boxes_stand_portrait_with_the_front_art_turned_clockwise() {
 }
 
 #[test]
+fn rolled_side_art_runs_along_the_box_with_its_top_edge_at_the_front() {
+    let mut tex = textures(0);
+    tex.bottom_side = true;
+    let mut out = Vec::new();
+    slot_ui::draw_rolled_box(
+        tex,
+        (138.0, 90.0, 24.0),
+        0.3,
+        1.0,
+        [0.0, 0.0],
+        1.0,
+        &mut out,
+    );
+    assert_eq!(out.len(), 2);
+    let (side_tex, side) = quad(&out[0]);
+    assert_eq!(side_tex, tex.side);
+    let front = quad(&out[1]).1;
+    // The image's top edge (corners 0 and 1) is the seam shared with the front.
+    for corner in &side[..2] {
+        assert!(
+            front
+                .iter()
+                .any(|f| (f[0] - corner[0]).abs() < 1e-3 && (f[1] - corner[1]).abs() < 1e-3),
+            "{corner:?} not on the front seam"
+        );
+    }
+    // The long axis runs down the box, so the image's left end is at the top.
+    assert!(side[1][1] - side[0][1] > 100.0, "{side:?}");
+    assert!((side[1][0] - side[0][0]).abs() < 10.0, "{side:?}");
+}
+
+#[test]
 fn bottom_hinged_back_turn_shows_the_flap_on_the_side() {
     let mut tex = textures(0);
     tex.bottom_side = true;
