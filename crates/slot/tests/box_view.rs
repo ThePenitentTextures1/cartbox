@@ -3057,3 +3057,38 @@ fn carousel_select_opens_the_box_editor_and_b_closes_it() {
     assert!(!studio_ground(&app));
     assert!(face(&app, textures(1000).front).is_some());
 }
+
+#[test]
+fn carousel_neighbours_sit_evenly_around_the_selected_box() {
+    let root = common::tmp_root_with_carts(&["A", "B", "C", "D", "E", "F", "G"]);
+    let mut app = setup(root.path());
+    for _ in 0..3 {
+        app.apply(Action::GbaDown(Btn::Right));
+        app.apply(Action::GbaUp(Btn::Right));
+    }
+    app.update(3.0);
+    let mut out = Vec::new();
+    app.draw(&mut out);
+    let mut spans: Vec<(f32, f32)> = out
+        .iter()
+        .filter_map(|d| match d {
+            Draw::PerspectiveQuad { corners, .. } => {
+                let xs = corners.map(|c| c[0]);
+                Some((
+                    xs.iter().cloned().fold(f32::INFINITY, f32::min),
+                    xs.iter().cloned().fold(f32::NEG_INFINITY, f32::max),
+                ))
+            }
+            _ => None,
+        })
+        .collect();
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let sel = spans
+        .iter()
+        .position(|s| (s.0 + s.1) / 2.0 > 359.0 && (s.0 + s.1) / 2.0 < 361.0)
+        .unwrap();
+    assert!((spans[sel].0 - spans[sel - 1].1 - 20.0).abs() < 0.1);
+    assert!((spans[sel + 1].0 - spans[sel].1 - 20.0).abs() < 0.1);
+    assert!((spans[sel - 1].0 - spans[sel - 2].1 - 14.0).abs() < 0.1);
+    assert!((spans[sel + 2].0 - spans[sel + 1].1 - 14.0).abs() < 0.1);
+}

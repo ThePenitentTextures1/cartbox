@@ -121,6 +121,10 @@ pub fn box_size(platform: Platform) -> (u32, u32) {
 const OMEGA: f32 = 16.0;
 const PART: f32 = 130.0;
 
+/// Box View gaps, in pixels, between the visible edges of adjacent boxes.
+const BOX_NEIGHBOUR_GAP: f32 = 14.0;
+const BOX_SELECTED_GAP: f32 = 20.0;
+
 const SLOTS: i32 = 3;
 
 pub const REPEAT_DELAY_MS: Millis = 400;
@@ -678,6 +682,11 @@ impl Shelf {
     fn pitch(&self, a: i32, u: f32) -> f32 {
         let ((wa, gba_a), (wb, gba_b)) = (self.slot_width(a, u), self.slot_width(a + 1, u));
         let (sa, sb) = (shrink(a as f32 - u), shrink((a + 1) as f32 - u));
+        if self.box_view {
+            let near = (1.0 - (a as f32 - u).abs()).max(1.0 - ((a + 1) as f32 - u).abs());
+            let gap = BOX_NEIGHBOUR_GAP + (BOX_SELECTED_GAP - BOX_NEIGHBOUR_GAP) * near.max(0.0);
+            return wa * sa / 2.0 + gap + wb * sb / 2.0;
+        }
         let gap_of = if gba_a || gba_b { CART_W as f32 } else { wa };
         wa * sa / 2.0 + gap_of * (1.0 - (sa + sb) / 2.0) + wb * sb / 2.0
     }
