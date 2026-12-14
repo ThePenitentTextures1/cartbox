@@ -6,7 +6,7 @@ Tap <kbd>A</kbd> on a cart to insert it. If you've played it before, you pick up
 
 Hold <kbd>A</kbd> to start the game fresh. The game will launch without autoloading your save state.
 
-On a boxed game in Box View, tap <kbd>A</kbd> to open the box first. Hold <kbd>A</kbd> to start fresh directly, or press <kbd>START</kbd> to play using Resume on Insert.
+On a boxed game in Box View, tap <kbd>A</kbd> to insert it using Resume on Insert. Hold <kbd>A</kbd> to open the box first; hold <kbd>A</kbd> on its cartridge to start fresh.
 
 If you'd rather always start fresh, turn off Resume on Insert in Settings → Gameplay. Resume on Power On decides the same for the game you powered off in.
 

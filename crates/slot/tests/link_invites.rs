@@ -1322,7 +1322,9 @@ fn kid_with_open_box() -> Kid {
             }),
         );
     }
-    app.apply(Action::Insert);
+    app.apply(Action::GbaDown(Btn::A));
+    app.update(0.6);
+    app.apply(Action::GbaUp(Btn::A));
     assert_eq!(app.manual_cover_want().unwrap().stem, "Aaa");
     kid
 }

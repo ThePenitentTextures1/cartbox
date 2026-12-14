@@ -728,6 +728,7 @@ pub struct App {
     carousel_view: CarouselView,
     box_scene: BoxScene,
     box_inspection_from_open: bool,
+    box_editor: Option<(Millis, Option<Millis>)>,
     box_detail_loading: bool,
     box_cart_loading: bool,
     box_manual_loading: bool,
@@ -1298,6 +1299,7 @@ impl App {
             carousel_view: CarouselView::default(),
             box_scene: BoxScene::Carousel,
             box_inspection_from_open: false,
+            box_editor: None,
             box_detail_loading: false,
             box_cart_loading: false,
             box_manual_loading: false,
@@ -6225,11 +6227,10 @@ impl App {
                         Action::SelectTap => {
                             matches!(
                                 self.box_scene,
-                                BoxScene::Carousel
-                                    | BoxScene::Back { .. }
-                                    | BoxScene::Open { item: BoxItem::Box }
+                                BoxScene::Back { .. } | BoxScene::Open { item: BoxItem::Box }
                             )
                         }
+                        Action::GbaDown(Btn::Start) => self.box_scene == BoxScene::Carousel,
                         Action::GbaDown(Btn::B | Btn::L1 | Btn::R1)
                         | Action::GbaUp(Btn::B | Btn::L1 | Btn::R1) => {
                             self.box_scene != BoxScene::Carousel
@@ -8675,6 +8676,10 @@ impl App {
         }
         if self.studio.is_some() && !matches!(self.phase, Phase::Doze { .. }) {
             self.draw_studio(out);
+            return self.hud.draw(self.canvas(), self.now(), out);
+        }
+        if self.box_editor.is_some() && !matches!(self.phase, Phase::Doze { .. }) {
+            self.draw_box_editor(out);
             return self.hud.draw(self.canvas(), self.now(), out);
         }
         if self.update.is_some() {
@@ -11318,7 +11323,7 @@ impl App {
                 && self.box_scene == BoxScene::Carousel
                 && self.selected_box().is_some()
             {
-                self.start_box_open(true, clean);
+                self.start_box_open(false, false);
             } else if matches!(
                 self.box_scene,
                 BoxScene::Open {

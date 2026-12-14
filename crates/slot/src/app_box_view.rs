@@ -3,6 +3,7 @@ use super::*;
 const AUTO_LINK_FILE: &str = "Config/auto_link_menu.txt";
 const ADAPTER_FOCUS: f32 = 0.4;
 const STACK_GAP: f32 = 12.0;
+const BOX_EDITOR_SLIDE_MS: f32 = 240.0;
 
 fn adapter_game(cart: &Cart) -> bool {
     if cart.platform != Platform::Gba {
@@ -309,6 +310,11 @@ impl App {
 
     pub(super) fn tick_box_scene(&mut self) {
         let now = self.now();
+        if let Some((_, Some(since))) = self.box_editor {
+            if now.saturating_sub(since) as f32 >= BOX_EDITOR_SLIDE_MS {
+                self.box_editor = None;
+            }
+        }
         if self.box_art_loading() {
             match self.box_scene {
                 BoxScene::FlippingBack { from, .. } => {
@@ -663,7 +669,27 @@ impl App {
         };
     }
 
+    fn open_box_editor(&mut self) {
+        if self.selected_box().is_none() {
+            return;
+        }
+        self.play_held = None;
+        self.held_dir = None;
+        self.shelf_mut().release_hold();
+        self.box_editor = Some((self.now(), None));
+    }
+
     pub(super) fn box_input(&mut self, action: Action) -> bool {
+        if !self.on_shelf() {
+            self.box_editor = None;
+        }
+        let now = self.now();
+        if let Some((_, closing)) = &mut self.box_editor {
+            if matches!(action, Action::GbaDown(Btn::B)) && closing.is_none() {
+                *closing = Some(now);
+            }
+            return true;
+        }
         if !self.on_shelf()
             || self.carousel_view != CarouselView::Boxes
             || self.core_picker.is_some()
@@ -768,7 +794,7 @@ impl App {
                 }
                 match action {
                     Action::SelectTap => {
-                        self.start_box_inspection(false);
+                        self.open_box_editor();
                         true
                     }
                     Action::GbaDown(Btn::Select) | Action::GbaUp(Btn::Select) => true,
@@ -778,16 +804,16 @@ impl App {
                     }
                     Action::GbaUp(Btn::A) => {
                         if self.play_held.take().is_some() {
-                            self.start_box_open(false, false);
+                            self.start_box_open(true, !self.state.resume_insert);
                         }
                         true
                     }
                     Action::GbaDown(Btn::Start) => {
-                        self.start_box_open(true, !self.state.resume_insert);
+                        self.start_box_inspection(false);
                         true
                     }
                     Action::Insert => {
-                        self.start_box_open(false, false);
+                        self.start_box_open(true, !self.state.resume_insert);
                         true
                     }
                     _ => false,
@@ -1442,6 +1468,47 @@ impl App {
             }
         }
         true
+    }
+
+    pub(super) fn draw_box_editor(&self, out: &mut Vec<Draw>) {
+        let Some((opened, closing)) = self.box_editor else {
+            return;
+        };
+        let canvas = self.canvas();
+        let t = (self.now().saturating_sub(closing.unwrap_or(opened)) as f32 / BOX_EDITOR_SLIDE_MS)
+            .min(1.0);
+        let e = if closing.is_some() {
+            1.0 - ease(t)
+        } else {
+            ease(t)
+        };
+        if e < 1.0 {
+            self.draw_background(out);
+            self.shelf()
+                .draw_row(canvas, self.selected_stem(), 0.0, 0.0, 1.0, out);
+        }
+        self.draw_studio_ground((e - 1.0) * canvas.h, out);
+        if let Some((_, faces, (front_w, front_h, depth))) = self.selected_box() {
+            let (from, from_scale, from_angle) = self.shelf().selected_box_pose(canvas);
+            let to = self.inspection_center();
+            let scale = from_scale + (slot_ui::BOX_VIEW_SCALE - from_scale) * e;
+            slot_ui::draw_rotated_box(
+                faces,
+                (front_w * scale, front_h * scale, depth * scale),
+                from_angle * (1.0 - e),
+                [
+                    from[0] + (to[0] - from[0]) * e,
+                    from[1] + (to[1] - from[1]) * e,
+                ],
+                1.0,
+                out,
+            );
+        }
+        draw_empty_slot(canvas, self.slot_faces, out);
+        let legends = &self.open_box_legends[usize::from(self.light())];
+        if let (Some(close), true) = (legends.first(), closing.is_none() && e >= 1.0) {
+            self.draw_side_legend(*close, false, self.legend_y(), out);
+        }
     }
 
     fn draw_quick_box(&self, progress: f32, out: &mut Vec<Draw>) {

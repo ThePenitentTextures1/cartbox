@@ -48,11 +48,11 @@ art, the carousel has these box-specific controls in addition to the collection 
 
 | Button | Does |
 | --- | --- |
-| Tap <kbd>A</kbd> | Open the box and its contents |
-| Hold <kbd>A</kbd> | Skip Open Box View and start fresh |
-| <kbd>START</kbd> | Skip Open Box View and play using Resume on Insert |
-| <kbd>SELECT</kbd> | Inspect the box |
-| <kbd>B</kbd> | No action on the carousel; returns to it from Open Box View |
+| Tap <kbd>A</kbd> | Skip Open Box View and play using Resume on Insert |
+| Hold <kbd>A</kbd> | Open the box and its contents |
+| <kbd>START</kbd> | Inspect the box |
+| <kbd>SELECT</kbd> | Open the Box Editor (a placeholder for now) |
+| <kbd>B</kbd> | No action on the carousel; returns to it from Open Box View and the Box Editor |
 
 Ejecting a quick-started game puts its cartridge away and returns to the carousel.
 The initially selected box's contents load before Box View becomes interactive.
@@ -68,7 +68,8 @@ the cartridge and box: use <kbd>Up</kbd> and <kbd>Down</kbd> to move through
 the stack. With the cartridge selected, the
 cartridge controls above apply. Open the box to change the emulator or use
 Cartridge Studio. Games without box art retain the regular cartridge controls
-directly on the carousel.
+directly on the carousel, including holding <kbd>A</kbd> to start fresh.
+To start a boxed game fresh, open the box and hold <kbd>A</kbd> on its cartridge.
 The bottom bar replaces the carousel's status indicators with controls while
 keeping the cartridge slot visible. Inspecting a manual or box covers the
 slot with a plugged bar and displays the inspection controls.

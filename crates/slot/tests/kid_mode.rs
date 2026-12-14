@@ -175,7 +175,7 @@ fn box_navigation_in_kid_mode(mode: KidMode) {
             }),
         );
     }
-    common::through(&mut a, Btn::Select);
+    common::through(&mut a, Btn::Start);
     settle(&mut a);
     press(&mut a, Btn::A);
     settle(&mut a);
@@ -184,7 +184,9 @@ fn box_navigation_in_kid_mode(mode: KidMode) {
     assert!(draws.iter().any(|d| matches!(d, slot_ui::Draw::PerspectiveQuad { tex, .. } if *tex == slot_ui::TexId::from_raw(1002))));
     press(&mut a, Btn::B);
     settle(&mut a);
-    press(&mut a, Btn::A);
+    a.apply(Action::GbaDown(Btn::A));
+    a.update(0.6);
+    a.apply(Action::GbaUp(Btn::A));
     assert!(matches!(a.phase(), Phase::Shelf));
     let cart = a.manual_cover_want().expect("open box requests its manual");
     a.set_manual_cover(Some((cart, slot_ui::TexId::from_raw(3000))));

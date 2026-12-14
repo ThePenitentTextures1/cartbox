@@ -21,6 +21,16 @@ fn textures(id: usize) -> BoxFaceTextures {
     }
 }
 
+fn hold_a(app: &mut App) {
+    app.apply(Action::GbaDown(Btn::A));
+    app.update(0.6);
+    app.apply(Action::GbaUp(Btn::A));
+}
+
+fn inspect(app: &mut App) {
+    app.apply(Action::GbaDown(Btn::Start));
+}
+
 fn selected_cart(app: &App) -> slot_store::Cart {
     app.carts()
         .find(|cart| Some(cart.stem.as_str()) == app.selected_stem())
@@ -57,19 +67,19 @@ fn carousel_prefetches_selected_box_cart_and_keeps_unboxed_faces() {
     let cart_wants = app.face_wants();
     assert!(cart_wants.iter().any(|w| w.index == wants[0].index));
     assert!(cart_wants.iter().any(|w| w.index == wants[1].index));
-    app.apply(Action::SelectTap);
+    app.apply(Action::GbaDown(Btn::Start));
     assert!(app.face_wants().iter().any(|w| w.index == wants[0].index));
 
     let mut app = common::boot(root.path());
     app.set_box_faces(wants[0].shelf, wants[0].index, Some(textures(1000)));
     app.set_box_faces(wants[1].shelf, wants[1].index, None);
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     assert!(app.face_wants().iter().any(|w| w.index == wants[0].index));
 
     let mut app = common::boot(root.path());
     app.set_box_faces(wants[0].shelf, wants[0].index, Some(textures(1000)));
-    app.apply(Action::GbaDown(Btn::Start));
+    app.apply(Action::GbaDown(Btn::A));
+    app.apply(Action::GbaUp(Btn::A));
     assert!(app.face_wants().iter().any(|w| w.index == wants[0].index));
     assert!(app.manual_cover_want().is_none());
 }
@@ -99,14 +109,13 @@ fn manual_cover_is_requested_only_for_open_box_not_carousel_or_inspection() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
     assert!(app.manual_cover_want().is_none());
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     for _ in 0..5 {
         app.update(0.1);
     }
     assert!(app.manual_cover_want().is_none());
     let mut app = setup(root.path());
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     assert_eq!(app.manual_cover_want().unwrap().stem, "Alpha");
     app.update(2.0);
     assert_eq!(app.manual_cover_want().unwrap().stem, "Alpha");
@@ -129,16 +138,16 @@ fn only_inspection_requests_the_back_while_opening_needs_just_the_flap() {
     };
     let mut app = prepare();
     assert!(app.box_detail_want().is_none());
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     assert_eq!(app.box_detail_want(), Some((key.0, key.1, true, false)));
+
+    let mut app = prepare();
+    hold_a(&mut app);
+    assert_eq!(app.box_detail_want(), Some((key.0, key.1, false, true)));
 
     let mut app = prepare();
     app.apply(Action::GbaDown(Btn::A));
     app.apply(Action::GbaUp(Btn::A));
-    assert_eq!(app.box_detail_want(), Some((key.0, key.1, false, true)));
-
-    let mut app = prepare();
-    app.apply(Action::GbaDown(Btn::Start));
     assert_eq!(app.box_detail_want(), Some((key.0, key.1, false, true)));
 }
 
@@ -153,11 +162,11 @@ fn an_unavailable_back_cannot_be_inspected_or_flipped() {
     faces.back = faces.front;
     faces.back_size = (0, 0);
     app.set_box_faces(want.shelf, want.index, Some(faces));
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     app.box_back_unavailable(want.shelf, want.index);
     faces.back_size = (0, 1);
     app.set_box_faces(want.shelf, want.index, Some(faces));
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     app.update(0.5);
     let front = face(&app, faces.front).unwrap();
     app.apply(Action::GbaDown(Btn::A));
@@ -165,8 +174,7 @@ fn an_unavailable_back_cannot_be_inspected_or_flipped() {
     equal_pose(front, face(&app, faces.front).unwrap());
     app.apply(Action::GbaDown(Btn::B));
     app.update(0.5);
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     app.update(1.8);
     app.apply(Action::GbaDown(Btn::Down));
     app.update(1.0);
@@ -177,7 +185,7 @@ fn an_unavailable_back_cannot_be_inspected_or_flipped() {
     let mut app = setup(root.path());
     faces.back_size = (0, 0);
     app.set_box_faces(want.shelf, want.index, Some(faces));
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     app.update(1.0);
     app.box_back_unavailable(want.shelf, want.index);
     faces.back_size = (0, 1);
@@ -209,8 +217,7 @@ fn carousel_prefetch_prioritizes_selected_box_then_neighbors() {
 fn opening_waits_for_art_without_freezing_and_can_be_cancelled() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     app.set_box_detail_loading(true);
     app.update(4.0);
     let mut draws = Vec::new();
@@ -225,8 +232,7 @@ fn opening_waits_for_art_without_freezing_and_can_be_cancelled() {
     assert!(app.manual_cover_want().is_some());
     app.apply(Action::GbaDown(Btn::B));
     assert!(app.manual_cover_want().is_none());
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     app.set_box_cart_loading(true);
     app.update(4.0);
     app.set_box_cart_loading(false);
@@ -244,7 +250,7 @@ fn opening_waits_for_manual_before_choosing_the_stack() {
     let mut app = setup(root.path());
     let adapter = adapter_sprites(&mut app);
     let cart = selected_cart(&app);
-    common::through(&mut app, Btn::A);
+    hold_a(&mut app);
     app.set_box_manual_loading(true);
     app.update(4.0);
     assert!(face(&app, adapter).is_none());
@@ -256,7 +262,7 @@ fn opening_waits_for_manual_before_choosing_the_stack() {
     assert!(face(&app, TexId::from_raw(9000)).is_some());
 
     let mut cancelled = setup(root.path());
-    common::through(&mut cancelled, Btn::A);
+    hold_a(&mut cancelled);
     cancelled.set_box_manual_loading(true);
     cancelled.update(1.0);
     common::through(&mut cancelled, Btn::B);
@@ -264,7 +270,7 @@ fn opening_waits_for_manual_before_choosing_the_stack() {
 
     let mut quick = setup(root.path());
     quick.set_box_manual_loading(true);
-    common::through(&mut quick, Btn::Start);
+    common::through(&mut quick, Btn::A);
     quick.update(2.0);
     assert!(matches!(quick.phase(), Phase::Inserting { .. }));
 }
@@ -281,7 +287,7 @@ fn inspection_zoom_fills_each_screen_width_even_with_a_small_back() {
             art.back_size = (back_width, 100);
             app.set_box_faces(want.0, want.1, Some(art));
             let carousel = face(&app, art.front).unwrap();
-            app.apply(Action::SelectTap);
+            inspect(&mut app);
             app.update(0.33);
             let front = face(&app, art.front).unwrap();
             assert!((front[3][1] - front[0][1] - 420.0).abs() < 0.1);
@@ -421,7 +427,7 @@ fn flipping_uses_the_spine_and_returns_to_the_carousel() {
     let mut app = setup(root.path());
     let tex = textures(1000);
     let before = face(&app, tex.front).unwrap();
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     equal_pose(before, face(&app, tex.front).unwrap());
     assert!(
         app.shed_box_faces().is_empty(),
@@ -456,7 +462,7 @@ fn flipping_while_scrolling_starts_at_the_current_box_pose() {
     let tex = textures(1003);
     let front = face(&app, tex.front).unwrap();
     let side = face(&app, tex.side).unwrap();
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     equal_pose(front, face(&app, tex.front).unwrap());
     equal_pose(side, face(&app, tex.side).unwrap());
 }
@@ -465,7 +471,7 @@ fn flipping_while_scrolling_starts_at_the_current_box_pose() {
 fn r2_does_not_leave_carousel_box_inspection() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
-    common::through(&mut app, Btn::Select);
+    common::through(&mut app, Btn::Start);
     app.update(0.33);
     common::through(&mut app, Btn::A);
     app.update(1.0);
@@ -499,7 +505,7 @@ fn box_inspection_b_resets_zoom_and_pan_before_putting_down() {
             common::through(&mut app, Btn::Down);
             app.update(1.0);
         }
-        common::through(&mut app, Btn::Select);
+        common::through(&mut app, if from_open { Btn::Select } else { Btn::Start });
         app.update(0.4);
         common::through(&mut app, Btn::A);
         app.update(1.0);
@@ -534,7 +540,7 @@ fn box_inspection_b_resets_zoom_and_pan_before_putting_down() {
 fn carousel_inspection_returns_on_horizontal_navigation() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     app.update(0.33);
     assert!(face(&app, textures(1000).front).is_some());
     app.apply(Action::ShelfLeft);
@@ -548,7 +554,7 @@ fn flipping_back_from_zoom_preserves_the_initial_pose() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
     let tex = textures(1000);
-    app.apply(Action::SelectTap);
+    inspect(&mut app);
     app.update(0.33);
     app.apply(Action::GbaDown(Btn::A));
     app.update(1.0);
@@ -567,8 +573,7 @@ fn flipping_back_from_zoom_preserves_the_initial_pose() {
 }
 
 fn open(app: &mut App) {
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(app);
     app.update(1.78);
 }
 
@@ -910,7 +915,7 @@ fn open_box_footer_replaces_status_without_covering_the_slot_and_reverses() {
     assert_eq!(gauge_alpha(&out), 1.0);
     assert_eq!(alpha(&out, faces.plugged), 0.0);
 
-    common::through(&mut app, Btn::A);
+    hold_a(&mut app);
     app.update(0.03);
     equal_pose(carousel, face(&app, textures(1000).front).unwrap());
     let out = frame(&app);
@@ -1000,7 +1005,7 @@ fn carousel_inspection_fades_between_status_and_plugged_bar() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
     let faces = bar_faces(&mut app, root.path());
-    common::through(&mut app, Btn::Select);
+    common::through(&mut app, Btn::Start);
     app.update(0.03);
     let out = frame(&app);
     assert!(alpha(&out, faces.clock) > 0.0 && alpha(&out, faces.clock) < 1.0);
@@ -1073,7 +1078,7 @@ fn inspection_does_not_offer_flip_when_box_back_is_unavailable() {
     let mut box_faces = textures(1000);
     box_faces.back_size = (0, 1);
     app.set_box_faces(want.shelf, want.index, Some(box_faces));
-    common::through(&mut app, Btn::Select);
+    common::through(&mut app, Btn::Start);
     app.update(0.4);
     let out = frame(&app);
     assert_eq!(alpha(&out, faces.legends[6].0), 1.0);
@@ -1259,7 +1264,7 @@ fn quick_start_keeps_the_slot_visible_without_control_hints() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
     let faces = bar_faces(&mut app, root.path());
-    common::through(&mut app, Btn::Start);
+    common::through(&mut app, Btn::A);
     app.update(0.13);
     let out = frame(&app);
     assert_eq!(alpha(&out, faces.plugged), 0.0);
@@ -1334,7 +1339,7 @@ fn actual_footer_hints_leave_the_slot_uncovered_on_supported_panels() {
 fn opening_stages_follow_the_agreed_timeline() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
-    common::through(&mut app, Btn::A);
+    hold_a(&mut app);
     let flap = TexId::from_raw(4000);
     let cart = TexId::from_raw(2000);
     let has_flap = |app: &App| {
@@ -1395,7 +1400,7 @@ fn opening_waits_for_footer_and_carousel_inspection_blocks_other_actions() {
     app.set_plugged_face(plugged);
     app.set_open_box_legends([legends.clone(), legends.clone()]);
     let before = face(&app, textures(1000).front).unwrap();
-    common::through(&mut app, Btn::A);
+    hold_a(&mut app);
     app.update(0.09);
     equal_pose(before, face(&app, textures(1000).front).unwrap());
     let out = frame(&app);
@@ -1410,7 +1415,7 @@ fn opening_waits_for_footer_and_carousel_inspection_blocks_other_actions() {
     app.set_plugged_face(plugged);
     app.set_open_box_legends([legends.clone(), legends.clone()]);
     app.apply(Action::GbaDown(Btn::A));
-    common::through(&mut app, Btn::Select);
+    common::through(&mut app, Btn::Start);
     app.update(0.06);
     assert!(frame(&app)
         .iter()
@@ -1473,7 +1478,7 @@ fn picked_up_cartridges_are_in_front_of_the_parked_box() {
                 .unwrap();
             assert_eq!(box_at < cart_at, box_first);
         };
-        common::through(&mut app, Btn::A);
+        hold_a(&mut app);
         app.update(1.618);
         check_order(&app, false);
         app.update(0.004);
@@ -1509,7 +1514,7 @@ fn quick_start_opens_flaps_then_extracts_at_box_scale_before_inserting() {
         let mut app = setup(root.path());
         let front = textures(1000).front;
         let original = face(&app, front).unwrap();
-        common::through(&mut app, Btn::Start);
+        common::through(&mut app, Btn::A);
         let cart = face(&app, TexId::from_raw(2000)).unwrap();
         let (w, h) = slot_ui::loose_cart_dimensions(&selected_cart(&app));
         assert!((cart[1][0] - cart[0][0] - w * slot_ui::BOX_VIEW_SCALE).abs() < 0.01);
@@ -1558,19 +1563,13 @@ fn quick_start_opens_flaps_then_extracts_at_box_scale_before_inserting() {
 
 #[test]
 fn quick_launch_and_eject_skip_the_manual_and_return_to_the_carousel() {
-    for hold in [false, true] {
+    {
         let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
         let mut app = setup(root.path());
         let manual = TexId::from_raw(9000);
         app.set_manual_cover(Some((selected_cart(&app), manual)));
         let carousel = face(&app, textures(1000).front).unwrap();
-        if hold {
-            app.apply(Action::GbaDown(Btn::A));
-            app.update(0.51);
-            app.apply(Action::GbaUp(Btn::A));
-        } else {
-            common::through(&mut app, Btn::Start);
-        }
+        common::through(&mut app, Btn::A);
         for dt in [0.5, 0.6, 0.68] {
             app.update(dt);
             assert!(face(&app, manual).is_none());
@@ -1607,7 +1606,7 @@ fn quick_launch_and_eject_skip_the_manual_and_return_to_the_carousel() {
 fn quick_eject_retraces_the_extraction_animation() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
-    common::through(&mut app, Btn::Start);
+    common::through(&mut app, Btn::A);
     app.update(0.525);
     let opening_box = face(&app, textures(1000).front).unwrap();
     let opening_cart = face(&app, TexId::from_raw(2000)).unwrap();
@@ -1686,7 +1685,7 @@ fn interrupted_quick_launches_also_return_to_the_carousel_without_the_manual() {
         let mut app = setup(root.path());
         let manual = TexId::from_raw(9000);
         app.set_manual_cover(Some((selected_cart(&app), manual)));
-        common::through(&mut app, Btn::Start);
+        common::through(&mut app, Btn::A);
         app.update(1.70);
         app.update(0.08);
         assert!(matches!(app.phase(), Phase::Inserting { .. }));
@@ -1718,7 +1717,7 @@ fn inspecting_zoomed_box_can_pan_its_bottom_above_the_footer() {
             let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
             let mut app = setup(root.path());
             if carousel {
-                common::through(&mut app, Btn::Select);
+                common::through(&mut app, Btn::Start);
                 app.update(0.33);
             } else {
                 open(&mut app);
@@ -1924,8 +1923,7 @@ fn flap_unfolds_in_layers_and_folds_back_in_reverse() {
             )
         })
     };
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     app.update(0.50);
     let folded = draw(&app);
     let lid = part(&folded, 2.0 / 3.0).unwrap();
@@ -2032,7 +2030,7 @@ fn outer_tab_slides_at_full_height_as_the_lid_folds_and_retraces_on_close() {
         (part(2.0 / 3.0), part(0.0))
     };
 
-    common::through(&mut app, Btn::A);
+    hold_a(&mut app);
     app.update(0.44);
     let first = parts(&app);
     app.update(0.06);
@@ -2063,7 +2061,7 @@ fn outer_tab_slides_at_full_height_as_the_lid_folds_and_retraces_on_close() {
 fn flap_lid_accelerates_smoothly_from_closed() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
-    common::through(&mut app, Btn::A);
+    hold_a(&mut app);
     app.update(0.484);
     let lid_height = |app: &App| {
         frame(app)
@@ -2109,8 +2107,7 @@ fn vertical_open_box_preserves_scale_and_cartridge_geometry() {
     let box_tex = textures(1000).front;
     let cart_tex = TexId::from_raw(2000);
     let before = face(&app, box_tex).unwrap();
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     equal_pose(before, face(&app, box_tex).unwrap());
     app.update(0.65);
     let mut scene = Vec::new();
@@ -2173,8 +2170,7 @@ fn manual_cover_extracts_to_scale_and_can_be_selected_and_put_down() {
     app.set_manual_cover(Some((cart, manual)));
     app.set_manual_page_count(1);
     assert!(face(&app, manual).is_none());
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     app.update(0.7);
     assert!(
         face(&app, manual).is_none(),
@@ -2567,7 +2563,7 @@ fn manual_slides_out_behind_cartridge_and_adapter_during_extraction() {
     let manual = TexId::from_raw(9000);
     let cart = TexId::from_raw(2000);
     app.set_manual_cover(Some((selected_cart(&app), manual)));
-    common::through(&mut app, Btn::A);
+    hold_a(&mut app);
     app.update(0.7);
     assert!(face(&app, manual).is_none());
     app.update(0.20);
@@ -2630,7 +2626,7 @@ fn extraction_keeps_contents_behind_box_across_platforms_and_panels() {
             if manual {
                 app.set_manual_cover(Some((selected_cart(&app), manual_tex)));
             }
-            common::through(&mut app, Btn::A);
+            hold_a(&mut app);
             app.update(0.84);
             for _ in 0..15 {
                 let draws = frame(&app);
@@ -2703,7 +2699,7 @@ fn adapter_stays_above_box_when_cartridge_is_picked_up_or_selected() {
         app.set_panel(panel);
         let adapter = adapter_sprites(&mut app);
         app.set_manual_cover(Some((selected_cart(&app), TexId::from_raw(9000))));
-        common::through(&mut app, Btn::A);
+        hold_a(&mut app);
         app.update(1.25);
         for _ in 0..53 {
             let adapter_face = face(&app, adapter).unwrap();
@@ -2870,8 +2866,7 @@ fn boxed_carousel_keeps_collection_actions() {
     assert!(!app.is_favorite(slot_store::Platform::Gba, "Alpha"));
     common::through(&mut app, Btn::B);
     assert!(face(&app, textures(1000).front).is_some());
-    app.apply(Action::GbaDown(Btn::A));
-    app.apply(Action::GbaUp(Btn::A));
+    hold_a(&mut app);
     app.update(1.97);
     assert!(matches!(app.phase(), Phase::Shelf));
     assert!(face(&app, TexId::from_raw(2000)).is_some());
@@ -2883,7 +2878,7 @@ fn boxed_carousel_keeps_collection_actions() {
 }
 
 #[test]
-fn boxed_carousel_start_uses_auto_load_and_hold_a_starts_fresh() {
+fn boxed_carousel_tap_a_uses_auto_load_and_open_box_hold_a_starts_fresh() {
     for auto_load in [true, false] {
         let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
         let state = slot_store::SlotState {
@@ -2892,17 +2887,16 @@ fn boxed_carousel_start_uses_auto_load_and_hold_a_starts_fresh() {
         };
         slot_store::write_slot_state(root.path(), &state).unwrap();
         let mut app = setup(root.path());
-        common::through(&mut app, Btn::Start);
+        common::through(&mut app, Btn::A);
         assert!(app.core_picker().is_none());
         app.update(1.97);
         assert!(matches!(app.phase(), Phase::Inserting { .. }));
         assert_eq!(app.starting_clean(), !auto_load);
 
         let mut app = setup(root.path());
+        open(&mut app);
         app.apply(Action::GbaDown(Btn::A));
-        app.update(0.49);
-        assert!(face(&app, textures(1000).front).is_some());
-        app.update(0.02);
+        app.update(0.51);
         app.apply(Action::GbaUp(Btn::A));
         app.update(1.97);
         assert!(matches!(app.phase(), Phase::Inserting { .. }));
@@ -2993,4 +2987,73 @@ fn unsupported_box_platform_keeps_normal_cartridge_launch() {
     app.apply(Action::GbaDown(Btn::A));
     app.apply(Action::GbaUp(Btn::A));
     assert!(matches!(app.phase(), Phase::Inserting { .. }));
+}
+
+#[test]
+fn carousel_a_tap_quick_starts_without_opening_the_box() {
+    let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
+    let mut app = setup(root.path());
+    app.apply(Action::GbaDown(Btn::A));
+    app.apply(Action::GbaUp(Btn::A));
+    assert!(app.manual_cover_want().is_none());
+    app.update(2.0);
+    assert!(matches!(app.phase(), Phase::Inserting { .. }));
+}
+
+#[test]
+fn carousel_a_hold_opens_the_box_without_starting() {
+    let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
+    let mut app = setup(root.path());
+    hold_a(&mut app);
+    assert_eq!(app.manual_cover_want().unwrap().stem, "Alpha");
+    app.update(2.0);
+    assert!(matches!(app.phase(), Phase::Shelf));
+    assert!(app.manual_cover_want().is_some());
+}
+
+#[test]
+fn carousel_start_requests_the_inspection_back() {
+    let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
+    write_carousel_view(root.path(), CarouselView::Boxes).unwrap();
+    let want = common::boot(root.path()).box_face_wants()[0];
+    let mut app = setup(root.path());
+    let mut faces = textures(1000);
+    faces.back = faces.front;
+    faces.flap = None;
+    app.set_box_faces(want.shelf, want.index, Some(faces));
+    assert!(app.box_detail_want().is_none());
+    inspect(&mut app);
+    assert_eq!(
+        app.box_detail_want(),
+        Some((want.shelf, want.index, true, false))
+    );
+    assert!(app.manual_cover_want().is_none());
+}
+
+#[test]
+fn carousel_select_opens_the_box_editor_and_b_closes_it() {
+    let studio_ground = |app: &App| {
+        frame(app).iter().any(
+            |d| matches!(d, Draw::Rect { colour, .. } if *colour == [0.122, 0.267, 0.216, 1.0]),
+        )
+    };
+    let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
+    let mut app = setup(root.path());
+    assert!(!studio_ground(&app));
+    common::through(&mut app, Btn::Select);
+    app.update(0.3);
+    assert!(studio_ground(&app));
+    assert!(face(&app, textures(1000).front).is_some());
+    common::through(&mut app, Btn::A);
+    common::through(&mut app, Btn::Start);
+    common::through(&mut app, Btn::Right);
+    app.update(2.0);
+    assert!(matches!(app.phase(), Phase::Shelf));
+    assert_eq!(app.selected_stem(), Some("Alpha"));
+    assert!(app.manual_cover_want().is_none());
+    assert!(studio_ground(&app));
+    common::through(&mut app, Btn::B);
+    app.update(0.3);
+    assert!(!studio_ground(&app));
+    assert!(face(&app, textures(1000).front).is_some());
 }

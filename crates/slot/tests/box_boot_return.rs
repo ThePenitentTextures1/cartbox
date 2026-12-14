@@ -66,14 +66,16 @@ fn rebooted_box_launches_retrace_quick_start_and_later_launches_keep_their_conte
         initial.set_panel((640, 480));
         set_selected_art(&mut initial, Some(textures(Some(FLAP))));
         let opening = if quick {
-            common::through(&mut initial, Btn::Start);
+            common::through(&mut initial, Btn::A);
             initial.update(0.525);
             Some((
                 face(&initial, FRONT).unwrap(),
                 face(&initial, CART).unwrap(),
             ))
         } else {
-            common::through(&mut initial, Btn::A);
+            initial.apply(Action::GbaDown(Btn::A));
+            initial.update(0.6);
+            initial.apply(Action::GbaUp(Btn::A));
             initial.update(1.78);
             common::through(&mut initial, Btn::A);
             None
@@ -137,7 +139,9 @@ fn rebooted_box_launches_retrace_quick_start_and_later_launches_keep_their_conte
             .unwrap()
             .clone();
         resumed.set_manual_cover(Some((cart, MANUAL)));
-        common::through(&mut resumed, Btn::A);
+        resumed.apply(Action::GbaDown(Btn::A));
+        resumed.update(0.6);
+        resumed.apply(Action::GbaUp(Btn::A));
         resumed.update(1.78);
         common::through(&mut resumed, Btn::A);
         assert!(matches!(resumed.phase(), Phase::Inserting { .. }));
