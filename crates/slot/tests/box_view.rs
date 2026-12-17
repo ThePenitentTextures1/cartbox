@@ -1808,6 +1808,45 @@ fn picker_keeps_carousel_and_box_without_duplicate_cartridge() {
 }
 
 #[test]
+fn overlays_keep_the_adapter_and_box_layout_of_the_open_view() {
+    let box_tex = textures(1000).front;
+    for studio in [false, true] {
+        let root = common::tmp_root_with_carts(&["Game", "Zzz"]);
+        common::write_retail_header(&root, "Game", "POKEMON FIRE", "BPRE");
+        let mut app = setup(root.path());
+        let adapter = adapter_sprites(&mut app);
+        app.set_manual_cover(Some((selected_cart(&app), TexId::from_raw(9000))));
+        app.set_core_board_faces(TexId::from_raw(6100), TexId::from_raw(6101));
+        open(&mut app);
+        let adapter_before = face(&app, adapter).unwrap();
+        let box_before = face(&app, box_tex).unwrap();
+        if studio {
+            app.apply(Action::SelectTap);
+            app.update(0.05);
+        } else {
+            app.apply(Action::GbaDown(Btn::Start));
+            app.update(0.2);
+        }
+        let adapter_during = face(&app, adapter).expect("adapter stays visible behind overlay");
+        let box_during = face(&app, box_tex).unwrap();
+        assert!(adapter_during[0][1] >= adapter_before[0][1] - 0.5);
+        assert!(box_during[0][1] >= box_before[0][1] - 0.5);
+        assert!(
+            box_during[0][1] > adapter_during[3][1] - 0.5,
+            "box overlaps the adapter"
+        );
+        if !studio {
+            app.apply(Action::GbaDown(Btn::B));
+            app.update(0.5);
+            let adapter_after = face(&app, adapter).unwrap();
+            let box_after = face(&app, box_tex).unwrap();
+            assert!((adapter_after[0][1] - adapter_before[0][1]).abs() < 0.01);
+            assert!((box_after[0][1] - box_before[0][1]).abs() < 0.01);
+        }
+    }
+}
+
+#[test]
 fn studio_slide_retains_box_and_carousel_without_duplicate_cartridge() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());

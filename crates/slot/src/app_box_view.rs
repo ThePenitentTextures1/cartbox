@@ -1612,7 +1612,7 @@ impl App {
         let target_y = slot_ui::rest_y(canvas, native_h) + native_h / 2.0;
         let manual_h = self.manual_dimensions().1 * slot_ui::BOX_VIEW_SCALE;
         let small_h = slot_ui::loose_cart_dimensions(cart).1 * slot_ui::BOX_VIEW_SCALE;
-        let adapter_h = small_h * 37.7 / 35.0;
+        let adapter_h = self.adapter_dimensions(cart).1;
         let has_adapter = show_contents && self.box_adapter_available();
         let adapter_space = if has_adapter {
             adapter_h + STACK_GAP
@@ -1676,8 +1676,7 @@ impl App {
             BoxScene::QuickOpening { .. } | BoxScene::QuickLaunched | BoxScene::QuickClosing { .. }
         );
         let has_adapter = show_contents && self.box_adapter_available();
-        let adapter_w = small_w * 62.0 / 60.0;
-        let adapter_h = small_h * 37.7 / 35.0;
+        let (adapter_w, adapter_h) = self.adapter_dimensions(cart);
         let rolled = faces.bottom_side;
         // Japanese GBA boxes roll onto their side before the flap opens, and back after it closes.
         let roll = if rolled {
@@ -1933,6 +1932,8 @@ impl App {
         }
     }
 
+    /// Resting stack used behind overlays (core picker, studio): the same
+    /// positions `draw_open_box` reaches once the box is fully open.
     pub(super) fn draw_open_box_backdrop(
         &self,
         recede: f32,
@@ -1948,34 +1949,55 @@ impl App {
         if matches!(self.box_scene, BoxScene::QuickLaunched) {
             return;
         }
-        if !matches!(
+        let show_contents = !matches!(
             self.box_scene,
-            BoxScene::QuickOpening { .. } | BoxScene::QuickLaunched | BoxScene::QuickClosing { .. }
-        ) {
+            BoxScene::QuickOpening { .. } | BoxScene::QuickClosing { .. }
+        );
+        let (box_y, cart_y) = self.open_box_positions(cart, h * scale, 1.0, show_contents);
+        let (_, native_h) = slot_ui::cart_box(cart.platform);
+        let cart_h = native_h as f32;
+        let alpha = (1.0 - recede) * dim;
+        let shift = distance * recede;
+        if show_contents {
             if let Some(tex) = self.selected_manual_cover() {
                 let (mw, mh) = self.manual_dimensions();
                 let (mw, mh) = (mw * scale, mh * scale);
-                let (_, ch) = slot_ui::cart_box(cart.platform);
                 out.push(Draw::Tex {
                     x: canvas.w / 2.0 - mw / 2.0,
-                    y: slot_ui::rest_y(canvas, ch as f32) - 12.0 - mh - distance * recede,
+                    y: cart_y - cart_h / 2.0 - STACK_GAP - mh - shift,
                     w: mw,
                     h: mh,
                     tex,
-                    alpha: (1.0 - recede) * dim,
+                    alpha,
                 });
+            }
+            if self.box_adapter_available() {
+                if let Some(sprites) = self.link_sprites {
+                    let (aw, ah) = self.adapter_dimensions(cart);
+                    out.push(Draw::Tex {
+                        x: (canvas.w - aw) / 2.0,
+                        y: cart_y + cart_h / 2.0 + STACK_GAP + shift,
+                        w: aw,
+                        h: ah,
+                        tex: sprites.adapter.tex,
+                        alpha,
+                    });
+                }
             }
         }
         slot_ui::draw_rotated_box(
             faces,
             (w * scale, h * scale, depth * scale),
             self.box_turn,
-            [
-                canvas.w / 2.0,
-                canvas.h + h * scale * 0.15 + distance * recede,
-            ],
-            (1.0 - recede) * dim,
+            [canvas.w / 2.0, box_y + self.box_pan[1] + shift],
+            alpha,
             out,
         );
+    }
+
+    fn adapter_dimensions(&self, cart: &Cart) -> (f32, f32) {
+        let (w, h) = slot_ui::loose_cart_dimensions(cart);
+        let (w, h) = (w * slot_ui::BOX_VIEW_SCALE, h * slot_ui::BOX_VIEW_SCALE);
+        (w * 62.0 / 60.0, h * 37.7 / 35.0)
     }
 }
