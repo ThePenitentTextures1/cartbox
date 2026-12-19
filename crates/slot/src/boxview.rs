@@ -113,14 +113,12 @@ impl ManualReader {
     }
 }
 
-/// Returns the screen rect `[x, y, w, h]` of the cartridge in the fully-open
-/// Box View, i.e. at `progress = 1.0` of `draw_open_box`.  Used as
+/// Returns the screen rect `[x, y, w, h]` of the cartridge, centred on
+/// `center_y` (taken from the open view's layout).  Used as
 /// `studio_from` when the studio is opened from Open Box View so that the
 /// slide-in animation departs from the correct on-screen position.
-pub fn open_box_cart_rect(canvas: Canvas, cw: f32, ch: f32) -> [f32; 4] {
-    let x = canvas.w / 2.0 - cw / 2.0;
-    let y = slot_ui::rest_y(canvas, ch);
-    [x, y, cw, ch]
+pub fn open_box_cart_rect(canvas: Canvas, cw: f32, ch: f32, center_y: f32) -> [f32; 4] {
+    [canvas.w / 2.0 - cw / 2.0, center_y - ch / 2.0, cw, ch]
 }
 
 #[cfg(test)]

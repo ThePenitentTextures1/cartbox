@@ -1808,6 +1808,73 @@ fn picker_keeps_carousel_and_box_without_duplicate_cartridge() {
 }
 
 #[test]
+fn box_inspection_from_open_slides_the_adjacent_item_off_and_back() {
+    // The manual rests entirely above the screen with the box focused, so the
+    // visible neighbour is the adapter when present, else the cartridge.
+    for (title, code, adapter_present) in
+        [("POKEMON FIRE", "BPRE", true), ("PKMN HACK", "BPRE", false)]
+    {
+        let root = common::tmp_root_with_carts(&["Game", "Zzz"]);
+        common::write_retail_header(&root, "Game", title, code);
+        let mut app = setup(root.path());
+        let adapter = adapter_sprites(&mut app);
+        let cart = TexId::from_raw(2000);
+        app.set_manual_cover(Some((selected_cart(&app), TexId::from_raw(9000))));
+        open(&mut app);
+        app.apply(Action::GbaDown(Btn::Down));
+        app.update(1.0);
+        app.apply(Action::GbaDown(Btn::Down));
+        app.update(1.0);
+        let (tex, down) = if adapter_present {
+            (adapter, true)
+        } else {
+            (cart, false)
+        };
+        let top = |app: &App| face(app, tex).map(|q| q[0][1]);
+        let rest = top(&app).expect("neighbour visible beside the box");
+        let moved = |y: f32| if down { y > rest } else { y < rest };
+        app.apply(Action::GbaDown(Btn::A));
+        app.update(0.1);
+        assert!(moved(top(&app).unwrap()), "{title} leaving");
+        app.update(1.0);
+        assert!(top(&app).is_none(), "{title} offscreen");
+        app.apply(Action::GbaDown(Btn::B));
+        app.update(0.1);
+        assert!(moved(top(&app).unwrap()), "{title} returning");
+        app.update(1.0);
+        assert!((top(&app).unwrap() - rest).abs() < 0.5, "{title} home");
+    }
+}
+
+#[test]
+fn inspection_round_trip_returns_the_box_to_its_open_view_position() {
+    let root = common::tmp_root_with_carts(&["Game", "Zzz"]);
+    common::write_retail_header(&root, "Game", "POKEMON FIRE", "BPRE");
+    let mut app = setup(root.path());
+    adapter_sprites(&mut app);
+    app.set_manual_cover(Some((selected_cart(&app), TexId::from_raw(9000))));
+    open(&mut app);
+    app.apply(Action::GbaDown(Btn::Down));
+    app.update(1.0);
+    app.apply(Action::GbaDown(Btn::Down));
+    app.update(1.0);
+    let box_tex = textures(1000).front;
+    let before = face(&app, box_tex).unwrap();
+    app.apply(Action::GbaDown(Btn::A));
+    app.update(1.0);
+    app.apply(Action::GbaDown(Btn::B));
+    app.update(0.01);
+    let start = face(&app, box_tex).unwrap();
+    app.update(1.0);
+    let after = face(&app, box_tex).unwrap();
+    assert!(
+        (after[0][1] - before[0][1]).abs() < 0.5,
+        "{after:?} {before:?}"
+    );
+    assert!(start[0][1].is_finite());
+}
+
+#[test]
 fn overlays_keep_the_adapter_and_box_layout_of_the_open_view() {
     let box_tex = textures(1000).front;
     for studio in [false, true] {

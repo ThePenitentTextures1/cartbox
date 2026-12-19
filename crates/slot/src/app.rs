@@ -11710,8 +11710,7 @@ impl App {
             self.studio_from = if self.carousel_view == CarouselView::Boxes
                 && self.box_scene != BoxScene::Carousel
             {
-                let (cw, ch) = slot_ui::cart_box(cart.platform);
-                boxview::open_box_cart_rect(self.canvas(), cw as f32, ch as f32)
+                self.open_box_cart_rect(&cart)
             } else {
                 crate::studio_view::shelf_rect(self.canvas(), &cart)
             };

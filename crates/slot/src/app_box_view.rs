@@ -287,10 +287,8 @@ impl App {
 
     fn start_box_inspection(&mut self, from_open: bool) {
         let (center, scale, angle) = if from_open {
-            let (cart, _, (_, height, _)) = self.selected_box().expect("selected box");
             let canvas = self.canvas();
-            let box_height = height * slot_ui::BOX_VIEW_SCALE;
-            let y = self.open_box_layout(cart, box_height, 1.0, true).box_y;
+            let y = self.open_view_box_y();
             self.box_focus = 1.0;
             self.box_adapter_focus = 0.0;
             ([canvas.w / 2.0, y], slot_ui::BOX_VIEW_SCALE, 0.0)
@@ -1422,13 +1420,16 @@ impl App {
                     (self.inspection_center(), self.inspection_scale(), 0.0)
                 } else if self.box_inspection_from_open {
                     (
-                        [canvas.w / 2.0, canvas.h / 2.0],
+                        [canvas.w / 2.0, self.open_view_box_y()],
                         slot_ui::BOX_VIEW_SCALE,
                         0.0,
                     )
                 } else {
                     self.shelf().selected_box_pose(canvas)
                 };
+                if self.box_inspection_from_open {
+                    self.draw_resting_stack(if to_back { eased } else { 1.0 - eased }, out);
+                }
                 let center = [
                     from.center[0] + (center[0] - from.center[0]) * eased,
                     from.center[1] + (center[1] - from.center[1]) * eased,
@@ -1711,6 +1712,66 @@ impl App {
         }
     }
 
+    fn open_view_box_y(&self) -> f32 {
+        let (cart, _, (_, height, _)) = self.selected_box().expect("selected box");
+        let box_height = height * slot_ui::BOX_VIEW_SCALE;
+        self.open_box_layout(cart, box_height, 1.0, true).box_y
+    }
+
+    /// Cartridge rect `[x, y, w, h]` in the open view at its current focus; the
+    /// Studio slides in from here.
+    pub(super) fn open_box_cart_rect(&self, cart: &Cart) -> [f32; 4] {
+        let (cw, ch) = slot_ui::cart_box(cart.platform);
+        let (cw, ch) = (cw as f32, ch as f32);
+        let box_h = self
+            .selected_box()
+            .map_or(0.0, |(_, _, (_, h, _))| h * slot_ui::BOX_VIEW_SCALE);
+        let y = self.open_box_layout(cart, box_h, 1.0, true).cart_y;
+        boxview::open_box_cart_rect(self.canvas(), cw, ch, y)
+    }
+
+    /// Draws the cartridge and loose items where the open view left them, slid
+    /// `away` (0..1) of the way off screen: the manual and cartridge up, the
+    /// rest down.
+    fn draw_resting_stack(&self, away: f32, out: &mut Vec<Draw>) {
+        let Some((cart, _, (_, h, _))) = self.selected_box() else {
+            return;
+        };
+        if away >= 1.0 {
+            return;
+        }
+        let canvas = self.canvas();
+        let layout = self.open_box_layout(cart, h * slot_ui::BOX_VIEW_SCALE, 1.0, true);
+        let offset = |top: f32, height: f32, side: StackSide| match side {
+            StackSide::Above => -(top + height).max(0.0) * away,
+            StackSide::Below => (canvas.h - top).max(0.0) * away,
+        };
+        for slot in &layout.slots {
+            if let Some(tex) = self.stack_texture(slot.item) {
+                out.push(Draw::Tex {
+                    x: (canvas.w - slot.w) / 2.0,
+                    y: slot.top + offset(slot.top, slot.h, slot.side),
+                    w: slot.w,
+                    h: slot.h,
+                    tex,
+                    alpha: 1.0,
+                });
+            }
+        }
+        let cart_w = slot_ui::loose_cart_dimensions(cart).0 * slot_ui::BOX_VIEW_SCALE;
+        let cart_top = layout.cart_y - layout.cart_h / 2.0;
+        self.shelf().draw_cart_at(
+            self.shelf().index,
+            [
+                (canvas.w - cart_w) / 2.0,
+                cart_top + offset(cart_top, layout.cart_h, StackSide::Above),
+                cart_w,
+                layout.cart_h,
+            ],
+            out,
+        );
+    }
+
     pub(super) fn draw_open_box(&self, progress: f32, out: &mut Vec<Draw>) {
         let Some((cart, faces, (front_w, front_h, depth))) = self.selected_box() else {
             return;
@@ -1880,11 +1941,14 @@ impl App {
             draw_box(out);
         }
         if self.manual_reader.is_some() && self.box_focus <= -0.999 {
-            self.draw_manual_reader(target_y, out);
+            let start_y = layout
+                .slot(BoxItem::Manual)
+                .map_or(target_y, |slot| slot.top + slot.h / 2.0);
+            self.draw_manual_reader(start_y, out);
         }
     }
 
-    pub(super) fn draw_manual_reader(&self, target_y: f32, out: &mut Vec<Draw>) {
+    pub(super) fn draw_manual_reader(&self, start_y: f32, out: &mut Vec<Draw>) {
         let Some(reader) = &self.manual_reader else {
             return;
         };
@@ -1896,8 +1960,7 @@ impl App {
         let aspect = self.manual_aspect();
         let (width, height) = manual_page_size(canvas, aspect);
         let zoom = 1.0 + (reader.zoom - 1.0) * progress;
-        let center_y =
-            target_y + ((canvas.h - MOUTH_H) / 2.0 - target_y + reader.pan[1]) * progress;
+        let center_y = start_y + ((canvas.h - MOUTH_H) / 2.0 - start_y + reader.pan[1]) * progress;
         let w = small_w + (width * zoom - small_w) * progress;
         let h = small_h + (height * zoom - small_h) * progress;
         let top = center_y - h / 2.0;
