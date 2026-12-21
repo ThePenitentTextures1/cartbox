@@ -869,8 +869,11 @@ fn flap_colour(colour: [u8; 3]) -> Option<CartFace> {
             None
         })?;
     for pixel in rgba.chunks_exact_mut(4) {
-        if pixel[1] > 180 && pixel[0] < 40 && pixel[2] < 40 {
-            pixel[..3].copy_from_slice(&colour);
+        if pixel[1] > 0 && pixel[0] < 40 && pixel[2] < 40 {
+            let shade = pixel[1] as u16;
+            for (output, input) in pixel[..3].iter_mut().zip(colour) {
+                *output = ((input as u16 * shade + 127) / 255) as u8;
+            }
         }
     }
     Some(CartFace { rgba, w, h })
@@ -1227,11 +1230,11 @@ mod flap_tests {
     }
 
     #[test]
-    fn flap_keeps_cardboard_white() {
+    fn flap_preserves_shading_and_cardboard() {
         let flap = flap_colour([42, 87, 136]).unwrap();
         let pixel = |x: usize, y: usize| &flap.rgba[(y * flap.w as usize + x) * 4..][..4];
         assert_eq!(pixel(175, 5), &[42, 87, 136, 255]);
-        assert_eq!(pixel(44, 43), &[42, 87, 136, 255]);
+        assert_eq!(pixel(44, 43), &[30, 62, 97, 255]);
         assert_eq!(pixel(175, 100), &[255, 255, 255, 255]);
     }
 
