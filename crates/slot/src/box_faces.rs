@@ -869,7 +869,7 @@ fn flap_colour(colour: [u8; 3]) -> Option<CartFace> {
             None
         })?;
     for pixel in rgba.chunks_exact_mut(4) {
-        if pixel[1] > 200 && pixel[0] < 40 && pixel[2] < 40 {
+        if pixel[1] > 180 && pixel[0] < 40 && pixel[2] < 40 {
             pixel[..3].copy_from_slice(&colour);
         }
     }
@@ -1231,6 +1231,7 @@ mod flap_tests {
         let flap = flap_colour([42, 87, 136]).unwrap();
         let pixel = |x: usize, y: usize| &flap.rgba[(y * flap.w as usize + x) * 4..][..4];
         assert_eq!(pixel(175, 5), &[42, 87, 136, 255]);
+        assert_eq!(pixel(44, 43), &[42, 87, 136, 255]);
         assert_eq!(pixel(175, 100), &[255, 255, 255, 255]);
     }
 
