@@ -8802,7 +8802,7 @@ impl App {
                                     self.selected_stem(),
                                     0.0,
                                     0.0,
-                                    1.0,
+                                    self.inspection_dim(),
                                     out,
                                 );
                             }

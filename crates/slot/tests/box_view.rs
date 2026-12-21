@@ -1875,6 +1875,40 @@ fn inspection_round_trip_returns_the_box_to_its_open_view_position() {
 }
 
 #[test]
+fn inspection_dims_the_carousel_and_restores_it_on_exit() {
+    let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
+    let mut app = setup(root.path());
+    open(&mut app);
+    let neighbour = textures(1003).side;
+    let alpha = |app: &App| {
+        let mut out = Vec::new();
+        app.draw(&mut out);
+        out.iter().find_map(|d| match d {
+            Draw::PerspectiveQuad { tex, alpha, .. } if *tex == neighbour => Some(*alpha),
+            _ => None,
+        })
+    };
+    let normal = alpha(&app).unwrap();
+    app.apply(Action::GbaDown(Btn::Down));
+    app.update(1.0);
+    app.apply(Action::GbaDown(Btn::A));
+    app.update(0.1);
+    let mid = alpha(&app).unwrap();
+    assert!(
+        mid < normal && mid > normal * 0.25 - 0.001,
+        "{mid} {normal}"
+    );
+    app.update(1.0);
+    let dim = alpha(&app).unwrap();
+    assert!((dim - normal * 0.25).abs() < 0.01, "{dim} {normal}");
+    app.apply(Action::GbaDown(Btn::B));
+    app.update(0.1);
+    assert!(alpha(&app).unwrap() > dim);
+    app.update(1.0);
+    assert!((alpha(&app).unwrap() - normal).abs() < 0.001);
+}
+
+#[test]
 fn overlays_keep_the_adapter_and_box_layout_of_the_open_view() {
     let box_tex = textures(1000).front;
     for studio in [false, true] {

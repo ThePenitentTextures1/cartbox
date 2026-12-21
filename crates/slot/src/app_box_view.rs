@@ -3,6 +3,8 @@ use super::*;
 const AUTO_LINK_FILE: &str = "Config/auto_link_menu.txt";
 const ADAPTER_FOCUS: f32 = 0.4;
 const STACK_GAP: f32 = 12.0;
+/// Carousel opacity behind inspection, matching the core picker's dimmed backdrop.
+const INSPECTION_DIM: f32 = 0.25;
 
 /// Which way a stack item travels when the view recedes behind an overlay.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -1710,6 +1712,33 @@ impl App {
             BoxItem::Adapter => self.link_sprites.map(|s| s.adapter.tex),
             _ => None,
         }
+    }
+
+    /// How far the carousel behind is dimmed for inspection: 0 when normal, 1 when
+    /// fully dim. Eases in with the box flip or manual pickup and out again.
+    pub(super) fn inspection_dim_amount(&self) -> f32 {
+        let smooth = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let flip = |started: Millis| {
+            smooth(self.now().saturating_sub(started) as f32 / BOX_FLIP_MS as f32)
+        };
+        match self.box_scene {
+            BoxScene::FlippingBack { started, .. } => flip(started),
+            BoxScene::Back { .. } => 1.0,
+            BoxScene::FlippingFront { started, .. } => 1.0 - flip(started),
+            BoxScene::Open { .. } => self
+                .manual_reader
+                .as_ref()
+                .map_or(0.0, |r| smooth(r.pickup)),
+            _ => 0.0,
+        }
+    }
+
+    /// Opacity of the carousel row behind the open box views.
+    pub(super) fn inspection_dim(&self) -> f32 {
+        1.0 - (1.0 - INSPECTION_DIM) * self.inspection_dim_amount()
     }
 
     fn open_view_box_y(&self) -> f32 {
