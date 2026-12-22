@@ -8809,6 +8809,16 @@ impl App {
                             let box_scene_drawn = self.draw_box_scene(out);
                             if box_scene_drawn {
                                 draw_empty_slot(self.canvas(), self.slot_faces, out);
+                                let plugged =
+                                    (2.0 * self.box_footer_alphas().1 - 1.0).clamp(0.0, 1.0);
+                                if plugged > 0.0 {
+                                    slot_ui::draw_plugged_slot(
+                                        self.canvas(),
+                                        self.plugged_face,
+                                        plugged,
+                                        out,
+                                    );
+                                }
                             }
                             if !box_scene_drawn && !self.draw_unwrap(out) {
                                 self.shelf().draw(
@@ -9042,16 +9052,13 @@ impl App {
                         } else if self.box_back {
                             let zoomed = self.box_resetting
                                 || matches!(self.box_scene, BoxScene::Back { zoom, .. } if zoom > 1.001);
-                            vec![
-                                if zoomed { legends[4] } else { legends[6] },
-                                legends[11],
-                            ]
+                            vec![if zoomed { legends[4] } else { legends[6] }, legends[11]]
                         } else if missing_back {
                             vec![legends[6]]
                         } else {
                             vec![legends[6], legends[3]]
                         };
-                        self.draw_centered_legends(&hints, inspection_hints, out);
+                        self.draw_inspection_legends(&hints, inspection_hints, out);
                     }
                 }
                 if let Some(picker) = self.core_picker_shown() {
@@ -9455,18 +9462,14 @@ impl App {
         self.draw_spread_legends_each(legends, y, &alphas, out);
     }
 
-    fn draw_centered_legends(
-        &self,
-        legends: &[(TexId, u32)],
-        alpha: f32,
-        out: &mut Vec<Draw>,
-    ) {
+    fn draw_inspection_legends(&self, legends: &[(TexId, u32)], alpha: f32, out: &mut Vec<Draw>) {
+        const GAP: f32 = 16.0;
         let canvas = self.canvas();
-        let gap = HINT_EDGE as f32;
-        let width = legends.iter().map(|(_, w)| *w as f32).sum::<f32>()
-            + gap * (legends.len().saturating_sub(1) as f32);
-        let mut x = (canvas.w - width) / 2.0;
-        for &(tex, w) in legends {
+        let seen = |w: u32| w.saturating_sub(HINT_EDGE) as f32;
+        let left = slot_ui::FOOTER_MARGIN + self.gauge().row_w() + GAP;
+        let right = canvas.w - slot_ui::FOOTER_MARGIN - self.shelf_clock.w as f32 - GAP;
+        for (i, &(tex, w)) in legends.iter().enumerate() {
+            let x = if i == 0 { left } else { right - seen(w) };
             out.push(Draw::Tex {
                 x: x.round(),
                 y: canvas.h - MOUTH_H,
@@ -9475,7 +9478,6 @@ impl App {
                 tex,
                 alpha,
             });
-            x += w as f32 + gap;
         }
     }
 

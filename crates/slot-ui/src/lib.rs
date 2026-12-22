@@ -94,7 +94,7 @@ pub use draw::{Canvas, Draw, TexId, OUT_H, OUT_W};
 pub use edit_text::{heading_text_face, stack_name_face};
 pub use footer::{
     draw_corners, draw_footer, draw_kid_icon, draw_wifi_icon, footer_y, kid_icon_by_clock, Printed,
-    FOOTER_Y, KID_ICON_PX,
+    FOOTER_MARGIN, FOOTER_Y, KID_ICON_PX,
 };
 pub use guide::{
     cell, fitting_zoom, guide_help_face, mono_font, page_box, Guide, GuideGlyphs, GuideView,
