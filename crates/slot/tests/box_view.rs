@@ -518,13 +518,13 @@ fn box_inspection_b_resets_zoom_and_pan_before_putting_down() {
         app.apply(Action::GbaUp(Btn::Down));
         let zoomed = face(&app, textures(1000).back).unwrap();
         assert!(zoomed[1][0] - zoomed[0][0] > back[1][0] - back[0][0]);
-        assert_inspection_bar(&app, &faces, &[4, 11, 14]);
+        assert_inspection_bar(&app, &faces, &[4, 11]);
         common::through(&mut app, Btn::B);
         app.update(0.05);
         common::through(&mut app, Btn::B);
         app.update(1.0);
         equal_pose(back, face(&app, textures(1000).back).unwrap());
-        assert_inspection_bar(&app, &faces, &[3, 6, 11]);
+        assert_inspection_bar(&app, &faces, &[6, 11]);
         common::through(&mut app, Btn::B);
         app.update(0.4);
         assert!(face(&app, textures(1000).front).is_some());
@@ -797,6 +797,7 @@ fn bar_faces(app: &mut App, root: &std::path::Path) -> BarFaces {
     app.set_slot_faces(faces.back, faces.front);
     app.set_shelf_clock_face(faces.clock, 60);
     app.set_bolt_face(faces.bolt);
+    app.set_hud_bolt_face(faces.bolt);
     let (power, _) = common::panel_with_battery(root, std::time::Duration::from_secs(300), 2, 73);
     app.set_power(power);
     app.update(0.001);
@@ -839,9 +840,9 @@ fn gauge_alpha(out: &[Draw]) -> f32 {
 fn assert_open_bar(app: &App, faces: &BarFaces, expected: &[usize]) {
     let out = frame(app);
     assert_eq!(alpha(&out, faces.plugged), 0.0);
-    assert_eq!(alpha(&out, faces.clock), 0.0);
-    assert_eq!(alpha(&out, faces.bolt), 0.0);
-    assert_eq!(gauge_alpha(&out), 0.0);
+    assert_eq!(alpha(&out, faces.clock), 1.0);
+    assert_eq!(alpha(&out, faces.bolt), 1.0);
+    assert_eq!(gauge_alpha(&out), 1.0);
     for tex in [faces.back, faces.front] {
         assert_eq!(alpha(&out, tex), 1.0, "slot layer {tex:?}");
     }
@@ -869,38 +870,32 @@ fn assert_open_bar(app: &App, faces: &BarFaces, expected: &[usize]) {
 
 fn assert_inspection_bar(app: &App, faces: &BarFaces, expected: &[usize]) {
     let out = frame(app);
-    let bar = texture_draws(&out, faces.plugged);
-    assert_eq!(bar.len(), 1);
-    assert_eq!(bar[0].1, 1.0);
-    for tex in [faces.back, faces.front] {
-        let draws = texture_draws(&out, tex);
-        assert!(!draws.is_empty() && draws.iter().all(|(i, _)| *i < bar[0].0));
-    }
-    assert_eq!(alpha(&out, faces.clock), 0.0);
-    assert_eq!(alpha(&out, faces.bolt), 0.0);
-    assert_eq!(gauge_alpha(&out), 0.0);
+    assert_eq!(alpha(&out, faces.plugged), 0.0);
+    assert_eq!(alpha(&out, faces.clock), 1.0);
+    assert_eq!(alpha(&out, faces.bolt), 1.0);
+    assert_eq!(gauge_alpha(&out), 1.0);
     let mut hints = Vec::new();
     for (i, (tex, _)) in faces.legends.iter().enumerate() {
-        if let Some((at, x, w, a)) = out.iter().enumerate().find_map(|(at, d)| match d {
+        if let Some((x, w, a)) = out.iter().find_map(|d| match d {
             Draw::Tex {
                 tex: t,
                 x,
                 w,
                 alpha,
                 ..
-            } if t == tex && *alpha > 0.0 => Some((at, *x, *w, *alpha)),
+            } if t == tex && *alpha > 0.0 => Some((*x, *w, *alpha)),
             _ => None,
         }) {
-            assert!(at > bar[0].0 && a > 0.99);
+            assert!(a > 0.99);
             hints.push((i, x + w / 2.0));
         }
     }
     assert_eq!(hints.iter().map(|(i, _)| *i).collect::<Vec<_>>(), expected);
     hints.sort_by(|a, b| a.1.total_cmp(&b.1));
-    assert_eq!(hints.len(), 3);
-    assert!(hints[0].1 < app.canvas().w / 3.0);
-    assert!((hints[1].1 - app.canvas().w / 2.0).abs() < 30.0);
-    assert!(hints[2].1 > app.canvas().w * 2.0 / 3.0);
+    assert_eq!(hints.len(), 2);
+    assert!(hints[0].1 < app.canvas().w / 2.0);
+    assert!(hints[1].1 > app.canvas().w / 2.0);
+    assert!((hints[0].1 + hints[1].1 - app.canvas().w).abs() < 2.0);
 }
 
 #[test]
@@ -928,7 +923,7 @@ fn open_box_footer_replaces_status_without_covering_the_slot_and_reverses() {
     assert_eq!(alpha(&out, faces.legends[1].0), 0.0);
     app.update(0.06);
     let out = frame(&app);
-    assert_eq!(alpha(&out, faces.clock), 0.0);
+    assert!(alpha(&out, faces.clock) > 0.0);
     assert!(alpha(&out, faces.legends[1].0) > 0.0);
     app.update(1.69);
     assert_open_bar(&app, &faces, &[1, 2]);
@@ -938,7 +933,7 @@ fn open_box_footer_replaces_status_without_covering_the_slot_and_reverses() {
     assert_open_bar(&app, &faces, &[1, 2]);
     app.update(0.13);
     let out = frame(&app);
-    assert_eq!(alpha(&out, faces.clock), 0.0);
+    assert!(alpha(&out, faces.clock) > 0.0);
     assert!(alpha(&out, faces.legends[1].0) > 0.0);
     app.update(0.06);
     equal_pose(carousel, face(&app, textures(1000).front).unwrap());
@@ -976,32 +971,27 @@ fn manual_and_box_inspection_cover_the_slot_then_restore_open_box_hints() {
         common::through(&mut app, if manual { Btn::A } else { Btn::Select });
         app.update(0.06);
         let out = frame(&app);
-        let bar = texture_draws(&out, faces.plugged);
-        assert_eq!(bar.len(), 1);
-        assert!(bar[0].1 > 0.0 && bar[0].1 < 1.0);
-        for tex in [faces.back, faces.front] {
-            assert!(texture_draws(&out, tex).iter().all(|(i, _)| *i < bar[0].0));
-        }
+        assert_eq!(alpha(&out, faces.plugged), 0.0);
+        assert!(alpha(&out, faces.clock) > 0.0);
         app.update(0.6);
-        assert_inspection_bar(&app, &faces, if manual { &[6, 7, 11] } else { &[3, 6, 12] });
+        assert_inspection_bar(&app, &faces, if manual { &[6, 11] } else { &[3, 6] });
         if !manual {
             common::through(&mut app, Btn::A);
             app.update(1.0);
-            assert_inspection_bar(&app, &faces, &[3, 6, 11]);
+            assert_inspection_bar(&app, &faces, &[6, 11]);
         }
         common::through(&mut app, Btn::B);
         app.update(0.06);
         let out = frame(&app);
-        let bar = texture_draws(&out, faces.plugged);
-        assert_eq!(bar.len(), 1);
-        assert!(bar[0].1 > 0.0 && bar[0].1 < 1.0);
+        assert_eq!(alpha(&out, faces.plugged), 0.0);
+        assert!(alpha(&out, faces.clock) > 0.0);
         app.update(0.6);
         assert_open_bar(&app, &faces, if manual { &[1, 5] } else { &[1, 9] });
     }
 }
 
 #[test]
-fn carousel_inspection_fades_between_status_and_plugged_bar() {
+fn carousel_inspection_keeps_status_visible() {
     let root = common::tmp_root_with_carts(&["Alpha", "Beta"]);
     let mut app = setup(root.path());
     let faces = bar_faces(&mut app, root.path());
@@ -1009,14 +999,14 @@ fn carousel_inspection_fades_between_status_and_plugged_bar() {
     app.update(0.03);
     let out = frame(&app);
     assert!(alpha(&out, faces.clock) > 0.0 && alpha(&out, faces.clock) < 1.0);
-    assert!(alpha(&out, faces.plugged) > 0.0 && alpha(&out, faces.plugged) < 1.0);
+    assert_eq!(alpha(&out, faces.plugged), 0.0);
     app.update(0.4);
-    assert_inspection_bar(&app, &faces, &[3, 6, 12]);
+    assert_inspection_bar(&app, &faces, &[3, 6]);
     common::through(&mut app, Btn::B);
     app.update(0.09);
     let out = frame(&app);
     assert!(alpha(&out, faces.clock) > 0.0 && alpha(&out, faces.clock) < 1.0);
-    assert!(alpha(&out, faces.plugged) > 0.0 && alpha(&out, faces.plugged) < 1.0);
+    assert_eq!(alpha(&out, faces.plugged), 0.0);
     app.update(0.4);
     let out = frame(&app);
     assert_eq!(alpha(&out, faces.clock), 1.0);
@@ -1041,7 +1031,7 @@ fn inspection_hints_never_overlap_open_box_hints_during_transitions() {
             common::through(&mut app, if manual { Btn::Up } else { Btn::Down });
             app.update(1.0);
             let open_hints = if manual { [1, 5] } else { [1, 9] };
-            let inspection_hints = if manual { [6, 7, 11] } else { [3, 6, 12] };
+            let inspection_hints = if manual { [6, 11] } else { [3, 6] };
             for button in [if manual { Btn::A } else { Btn::Select }, Btn::B] {
                 common::through(&mut app, button);
                 let mut saw_open = false;
@@ -1082,10 +1072,10 @@ fn inspection_does_not_offer_flip_when_box_back_is_unavailable() {
     app.update(0.4);
     let out = frame(&app);
     assert_eq!(alpha(&out, faces.legends[6].0), 1.0);
-    assert_eq!(alpha(&out, faces.legends[12].0), 1.0);
+    assert_eq!(alpha(&out, faces.legends[12].0), 0.0);
     assert_eq!(alpha(&out, faces.legends[3].0), 0.0);
-    assert_eq!(alpha(&out, faces.plugged), 1.0);
-    let center = face(&app, faces.legends[12].0).unwrap();
+    assert_eq!(alpha(&out, faces.plugged), 0.0);
+    let center = face(&app, faces.legends[6].0).unwrap();
     assert!(((center[0][0] + center[1][0]) / 2.0 - app.canvas().w / 2.0).abs() < 0.1);
 }
 
@@ -1172,27 +1162,27 @@ fn inspection_hints_fit_without_overlap_on_supported_panels() {
                     ));
                 }
                 bounds.sort_by(|a, b| a.0.total_cmp(&b.0));
-                assert!(bounds[0].0 >= 0.0 && bounds[2].1 <= app.canvas().w);
+                assert_eq!(bounds.len(), 2);
+                assert!(bounds[0].0 >= 0.0 && bounds[1].1 <= app.canvas().w);
                 assert!(
-                    bounds[0].1 < bounds[1].0 && bounds[1].1 < bounds[2].0,
+                    bounds[0].1 < bounds[1].0,
                     "overlapping inspection hints on {panel:?}: {bounds:?}"
                 );
-                assert!(bounds[0].1 < app.canvas().w / 3.0);
-                assert!(bounds[1].0 < app.canvas().w / 2.0 && bounds[1].1 > app.canvas().w / 2.0);
-                assert!(bounds[2].0 > app.canvas().w * 2.0 / 3.0);
+                assert!(bounds[0].1 < app.canvas().w / 2.0);
+                assert!(bounds[1].0 > app.canvas().w / 2.0);
             };
             if manual {
-                check(&app, &[6, 11, 7]);
+                check(&app, &[6, 11]);
             } else {
-                check(&app, &[6, 12, 3]);
+                check(&app, &[6, 3]);
                 common::through(&mut app, Btn::A);
                 app.update(1.0);
-                check(&app, &[6, 11, 3]);
+                check(&app, &[6, 11]);
             }
             app.apply(Action::GbaDown(Btn::R1));
             app.update(1.0);
             app.apply(Action::GbaUp(Btn::R1));
-            check(&app, if manual { &[4, 11, 8] } else { &[4, 11, 14] });
+            check(&app, &[4, 11]);
         }
     }
 }
@@ -1397,7 +1387,6 @@ fn opening_waits_for_footer_and_carousel_inspection_blocks_other_actions() {
     let mut app = setup(root.path());
     let plugged = TexId::from_raw(6000);
     let legends: Vec<_> = (0..15).map(|i| (TexId::from_raw(6010 + i), 70)).collect();
-    app.set_plugged_face(plugged);
     app.set_open_box_legends([legends.clone(), legends.clone()]);
     let before = face(&app, textures(1000).front).unwrap();
     hold_a(&mut app);
@@ -1412,15 +1401,13 @@ fn opening_waits_for_footer_and_carousel_inspection_blocks_other_actions() {
     assert_ne!(before, face(&app, textures(1000).front).unwrap());
 
     let mut app = setup(root.path());
-    app.set_plugged_face(plugged);
     app.set_open_box_legends([legends.clone(), legends.clone()]);
     app.apply(Action::GbaDown(Btn::A));
     common::through(&mut app, Btn::Start);
     app.update(0.06);
-    assert!(frame(&app)
+    assert!(!frame(&app)
         .iter()
-        .any(|d| matches!(d, Draw::Part { tex, alpha, .. }
-        if *tex == plugged && (*alpha - 0.5).abs() < 0.02)));
+        .any(|d| matches!(d, Draw::Part { tex, .. } if *tex == plugged)));
     app.update(0.27);
     let out = frame(&app);
     let index = |tex| {
@@ -1433,10 +1420,11 @@ fn opening_waits_for_footer_and_carousel_inspection_blocks_other_actions() {
             })
             .unwrap()
     };
-    assert!(index(textures(1000).front) < index(plugged));
-    assert!(index(plugged) < index(legends[6].0));
-    assert!(index(plugged) < index(legends[3].0));
-    assert!(index(plugged) < index(legends[12].0));
+    assert!(index(textures(1000).front) < index(legends[6].0));
+    assert!(index(textures(1000).front) < index(legends[3].0));
+    assert!(!out
+        .iter()
+        .any(|d| matches!(d, Draw::Tex { tex, .. } if *tex == legends[12].0)));
     assert!(!out
         .iter()
         .any(|d| matches!(d, Draw::Tex { tex, .. } if *tex == legends[1].0)));

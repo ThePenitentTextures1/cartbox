@@ -8849,7 +8849,18 @@ impl App {
                     self.draw_picking_legends(out);
                     self.draw_heading(out);
                 } else {
-                    let status_start = out.len();
+                    let fade_draws = |draws: &mut [Draw], alpha: f32| {
+                        for draw in draws {
+                            match draw {
+                                Draw::Tex { alpha: a, .. } | Draw::Part { alpha: a, .. } => {
+                                    *a *= alpha
+                                }
+                                Draw::Rect { colour, .. } => colour[3] *= alpha,
+                                _ => {}
+                            }
+                        }
+                    };
+                    let footer_start = out.len();
                     draw_footer(
                         self.canvas(),
                         self.gauge(),
@@ -8862,36 +8873,41 @@ impl App {
                         slot_ui::draw_wifi_icon(self.canvas(), self.gauge(), self.wifi_face(), out);
                     }
                     self.draw_kid_icon(out);
-                    let alpha = fade_out_hints(box_bar) * fade_out_hints(inspection_bar);
-                    for draw in &mut out[status_start..] {
-                        match draw {
-                            Draw::Tex { alpha: a, .. } | Draw::Part { alpha: a, .. } => *a *= alpha,
-                            Draw::Rect { colour, .. } => colour[3] *= alpha,
-                            _ => {}
-                        }
+                    fade_draws(
+                        &mut out[footer_start..],
+                        fade_out_hints(box_bar) * fade_out_hints(inspection_bar),
+                    );
+                    if box_bar > 0.0 {
+                        let corners_start = out.len();
+                        slot_ui::draw_corners(
+                            self.canvas(),
+                            self.gauge(),
+                            self.hud_bolt,
+                            self.shelf_clock,
+                            out,
+                        );
+                        fade_draws(
+                            &mut out[corners_start..],
+                            fade_in_hints(box_bar) * fade_out_hints(inspection_bar),
+                        );
+                    }
+                    if inspection_bar > 0.0 {
+                        let inspection_footer_start = out.len();
+                        draw_footer(
+                            self.canvas(),
+                            self.gauge(),
+                            self.bolt,
+                            self.shelf_clock,
+                            footer_ink(self.light()),
+                            out,
+                        );
+                        fade_draws(
+                            &mut out[inspection_footer_start..],
+                            fade_in_hints(inspection_bar),
+                        );
                     }
                 }
                 let bar_alpha = fade_in_hints(box_bar) * fade_out_hints(inspection_bar);
-                if inspection_bar > 0.0 {
-                    if self.plugged_face.is_some() {
-                        slot_ui::draw_plugged_slot(
-                            self.canvas(),
-                            self.plugged_face,
-                            inspection_bar,
-                            out,
-                        );
-                    } else {
-                        let mut colour = slot_ui::housing();
-                        colour[3] *= inspection_bar;
-                        out.push(Draw::Rect {
-                            x: 0.0,
-                            y: self.canvas().h - MOUTH_H,
-                            w: self.canvas().w,
-                            h: MOUTH_H,
-                            colour,
-                        });
-                    }
-                }
                 if bar_alpha > 0.0 {
                     if self.core_picker_shown().is_none() {
                         let legends = &self.open_box_legends[usize::from(self.light())];
@@ -9015,35 +9031,27 @@ impl App {
                                 .selected_box()
                                 .is_some_and(|(_, faces, _)| faces.back_size == (0, 1));
                         let hints = if let Some(reader) = &self.manual_reader {
-                            [
-                                Some(if reader.zoom > 1.001 {
+                            vec![
+                                if reader.zoom > 1.001 {
                                     legends[4]
                                 } else {
                                     legends[6]
-                                }),
-                                Some(legends[11]),
-                                Some(if reader.zoom > 1.001 {
-                                    legends[8]
-                                } else {
-                                    legends[7]
-                                }),
+                                },
+                                legends[11],
                             ]
                         } else if self.box_back {
                             let zoomed = self.box_resetting
                                 || matches!(self.box_scene, BoxScene::Back { zoom, .. } if zoom > 1.001);
-                            [
-                                Some(if zoomed { legends[4] } else { legends[6] }),
-                                Some(legends[11]),
-                                Some(if zoomed { legends[14] } else { legends[3] }),
+                            vec![
+                                if zoomed { legends[4] } else { legends[6] },
+                                legends[11],
                             ]
+                        } else if missing_back {
+                            vec![legends[6]]
                         } else {
-                            [
-                                Some(legends[6]),
-                                Some(legends[12]),
-                                (!missing_back).then_some(legends[3]),
-                            ]
+                            vec![legends[6], legends[3]]
                         };
-                        self.draw_inspection_legends(hints, inspection_hints, out);
+                        self.draw_centered_legends(&hints, inspection_hints, out);
                     }
                 }
                 if let Some(picker) = self.core_picker_shown() {
@@ -9447,22 +9455,18 @@ impl App {
         self.draw_spread_legends_each(legends, y, &alphas, out);
     }
 
-    fn draw_inspection_legends(
+    fn draw_centered_legends(
         &self,
-        legends: [Option<(TexId, u32)>; 3],
+        legends: &[(TexId, u32)],
         alpha: f32,
         out: &mut Vec<Draw>,
     ) {
         let canvas = self.canvas();
-        let x = [
-            LINK_LEGEND_EDGE,
-            (canvas.w - legends[1].map_or(0, |(_, w)| w) as f32) / 2.0,
-            canvas.w
-                - LINK_LEGEND_EDGE
-                - legends[2].map_or(0, |(_, w)| w.saturating_sub(HINT_EDGE)) as f32,
-        ];
-        for (legend, x) in legends.into_iter().zip(x) {
-            let Some((tex, w)) = legend else { continue };
+        let gap = HINT_EDGE as f32;
+        let width = legends.iter().map(|(_, w)| *w as f32).sum::<f32>()
+            + gap * (legends.len().saturating_sub(1) as f32);
+        let mut x = (canvas.w - width) / 2.0;
+        for &(tex, w) in legends {
             out.push(Draw::Tex {
                 x: x.round(),
                 y: canvas.h - MOUTH_H,
@@ -9471,6 +9475,7 @@ impl App {
                 tex,
                 alpha,
             });
+            x += w as f32 + gap;
         }
     }
 
